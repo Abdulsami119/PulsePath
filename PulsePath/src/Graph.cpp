@@ -65,39 +65,12 @@ bool Graph::roadExists(int a, int b) const {
     return findRoad(a, b) != nullptr;
 }
 
-bool Graph::isRoadOpen(int a, int b) const {
-    Road* road = findRoad(a, b);
-    return road != nullptr && road->isOpen;
-}
-
 int Graph::getRoadLength(int a, int b) const {
     Road* road = findRoad(a, b);
     if (road == nullptr) {
         return -1;
     }
     return road->length;
-}
-
-bool Graph::closeRoad(int a, int b) {
-    Road* forward = findRoad(a, b);
-    Road* backward = findRoad(b, a);
-    if (forward == nullptr || backward == nullptr || !forward->isOpen) {
-        return false;
-    }
-    forward->isOpen = false;
-    backward->isOpen = false;
-    return true;
-}
-
-bool Graph::openRoad(int a, int b) {
-    Road* forward = findRoad(a, b);
-    Road* backward = findRoad(b, a);
-    if (forward == nullptr || backward == nullptr || forward->isOpen) {
-        return false;
-    }
-    forward->isOpen = true;
-    backward->isOpen = true;
-    return true;
 }
 
 int Graph::getNodeCount() const {
@@ -218,9 +191,6 @@ void Graph::findShortestPaths(int source, ShortestPaths& result) const {
         for (ListNode<Road>* current = adjacency[top.node].getHead();
              current != nullptr; current = current->next) {
             const Road& road = current->data;
-            if (!road.isOpen) {
-                continue;
-            }
             int newDistance = top.distance + road.length;
             int oldDistance = result.getDistance(road.to);
             if (oldDistance == -1 || newDistance < oldDistance) {

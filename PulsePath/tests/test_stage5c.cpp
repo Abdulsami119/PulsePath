@@ -245,42 +245,12 @@ void testSortedIdLists() {
           "a dispatched case stays in the active list, a cancelled case leaves it");
 }
 
-void testRoadMessages() {
-    std::cout << "--- Roads through the system ---" << std::endl;
-    System sys;
-    setupSystem(sys, 5, 5, 5);
-    DispatchInfo info;
-    std::string message;
-
-    check(sys.closeRoad(2, 3, message) && contains(message, "closed") && !sys.getGraph().isRoadOpen(2, 3),
-          "close road 2-3");
-    check(!sys.closeRoad(3, 2, message) && contains(message, "already closed")
-          && !sys.closeRoad(0, 2, message) && contains(message, "no road")
-          && !sys.closeRoad(0, 9, message) && contains(message, "node"),
-          "closing a closed road, a missing road or an invalid node is rejected");
-
-    addCase(sys, 401, 2, 3);
-    check(!sys.dispatchNext(info, message) && contains(message, "cannot be dispatched")
-          && isStillWaiting(sys, 401) && resourcesUntouched(sys, 5, 5, 5),
-          "with road 2-3 closed the patient at node 2 is cut off, dispatch refused");
-    check(sys.reopenRoad(3, 2, message) && contains(message, "reopened") && !sys.reopenRoad(2, 3, message)
-          && contains(message, "already open") && !sys.reopenRoad(0, 2, message) && contains(message, "no road"),
-          "reopen works in either node order, repeated or missing roads are rejected");
-    check(sys.dispatchNext(info, message) && info.caseId == 401 && info.ambulanceId == 1
-          && listToString(info.routeToHospital) == "2 3 1", "after reopening, the same case is dispatched");
-
-    check(sys.closeRoad(1, 3, message) && sys.findEmergency(401)->status == DISPATCHED
-          && sys.markDelivered(401, message) && sys.findEmergency(401)->status == DELIVERED,
-          "closing a road on a dispatched case's route does not change that case");
-}
-
 int main() {
     testLifecycle();
     testNeverDispatched();
     testAmbulanceLocation();
     testHistoryOrder();
     testSortedIdLists();
-    testRoadMessages();
     std::cout << std::endl;
     std::cout << "Passed: " << passed << ", Failed: " << failed << std::endl;
     return failed == 0 ? 0 : 1;

@@ -147,60 +147,10 @@ void testDistances(Graph& graph, ShortestPaths& result) {
           "roads are two-way: from 17 the distance to 0 is also 19");
 }
 
-void testClosedRoads(Graph& graph, ShortestPaths& result) {
-    std::cout << "--- Closed roads ---" << std::endl;
+void testInvalidQueries(Graph& graph, ShortestPaths& result) {
+    std::cout << "--- Invalid queries ---" << std::endl;
     LinkedList<int> path;
     path.insertAtHead(5);
-
-    graph.closeRoad(9, 17);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(17) == -1 && !result.isReachable(17) && !result.getPath(17, path) && path.isEmpty(),
-          "closing 9-17 makes node 17 unreachable");
-    check(countReachable(result, 18) == 17, "every other node is still reachable");
-    graph.openRoad(9, 17);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(17) == 19, "reopening 9-17 brings node 17 back at distance 19");
-
-    graph.closeRoad(2, 3);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(3) == 11 && pathToString(result, 3) == "0 4 3",
-          "closing 2-3: the equal route through node 4 is used");
-    graph.closeRoad(3, 4);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(3) == 16 && pathToString(result, 3) == "0 2 10 3",
-          "closing 3-4 as well: detour through node 10, distance 16");
-    graph.closeRoad(3, 10);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(3) == 20 && pathToString(result, 3) == "0 3",
-          "closing 3-10 as well: only the long direct road is left, distance 20");
-    graph.openRoad(2, 3);
-    graph.openRoad(3, 4);
-    graph.openRoad(3, 10);
-    graph.findShortestPaths(0, result);
-    check(distancesMatch(result, expectedFromCentral, 18), "after reopening those roads all distances are back to normal");
-
-    graph.closeRoad(0, 7);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(7) == 12 && result.getDistance(8) == 10 && result.getDistance(13) == 15
-          && pathToString(result, 8) == "0 6 8", "closing 0-7 changes the routes to nodes 7, 8 and 13");
-    graph.openRoad(0, 7);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(7) == 4 && result.getDistance(8) == 8, "reopening 0-7 restores the short routes");
-
-    graph.closeRoad(3, 11);
-    graph.closeRoad(11, 12);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(11) == -1, "closing both roads of node 11 makes it unreachable");
-    graph.openRoad(3, 11);
-    graph.openRoad(11, 12);
-    graph.findShortestPaths(0, result);
-    check(result.getDistance(11) == 16, "reopening them brings node 11 back at distance 16");
-
-    graph.closeRoad(9, 17);
-    graph.findShortestPaths(17, result);
-    check(countReachable(result, 18) == 1 && result.getDistance(17) == 0,
-          "source 17 with its only road closed reaches only itself");
-    graph.openRoad(9, 17);
 
     graph.findShortestPaths(99, result);
     int reachableFromInvalid = countReachable(result, 18);
@@ -208,8 +158,8 @@ void testClosedRoads(Graph& graph, ShortestPaths& result) {
     check(reachableFromInvalid == 0 && countReachable(result, 18) == 0, "an invalid source reaches nothing");
 
     graph.findShortestPaths(0, result);
-    check(!result.getPath(99, path) && !result.isReachable(-1) && result.getDistance(99) == -1,
-          "invalid node numbers are never reachable");
+    check(!result.getPath(99, path) && !result.isReachable(-1) && result.getDistance(99) == -1
+          && path.isEmpty(), "invalid node numbers are never reachable");
 }
 
 int main() {
@@ -217,7 +167,7 @@ int main() {
     ShortestPaths result;
     if (testLoadMap(graph)) {
         testDistances(graph, result);
-        testClosedRoads(graph, result);
+        testInvalidQueries(graph, result);
     }
     std::cout << std::endl;
     std::cout << "Passed: " << passed << ", Failed: " << failed << std::endl;

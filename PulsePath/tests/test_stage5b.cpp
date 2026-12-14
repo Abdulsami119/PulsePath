@@ -207,100 +207,53 @@ void testNoBeds() {
 void testAmbulancesUnreachable() {
     std::cout << "--- Unreachable ambulances ---" << std::endl;
     System sys;
-    setupSystem(sys, 5, 5, 5);
-    addCase(sys, 601, 2, 3);
+    sys.getGraph().reset(4);
+    sys.getGraph().addRoad(0, 1, 5);
+    // Node 2 (ambulance) is disconnected; hospital at node 1 is reachable from patient at node 0
+    sys.addAmbulance(1, 2);
+    sys.addHospital(1, 1, 5, 5);
+    addCase(sys, 601, 0, 3);
     DispatchInfo info;
     std::string message;
-
-    // These five closures cut off nodes 0, 4 and 7. Hospitals stay reachable.
-    Graph& graph = sys.getGraph();
-    bool closed = graph.closeRoad(0, 3) && graph.closeRoad(0, 1) && graph.closeRoad(3, 4)
-                  && graph.closeRoad(4, 5) && graph.closeRoad(6, 7);
-    check(closed && !sys.dispatchNext(info, message) && contains(message, "No free ambulance can reach")
+    check(!sys.dispatchNext(info, message) && contains(message, "No free ambulance can reach")
           && !contains(message, "hospital"), "dispatch refused: free ambulances exist but none can be reached");
-    check(isStillWaiting(sys, 601) && resourcesUntouched(sys, 5, 5, 5) && sys.getWaitingCount() == 1,
-          "nothing changed after the refusal");
-    check(graph.openRoad(6, 7) && sys.dispatchNext(info, message) && info.ambulanceId == 3
-          && info.ambulanceDistance == 11 && listToString(info.routeToPatient) == "7 6 5 3 2"
-          && info.hospitalId == 1, "after reopening road 6-7 ambulance 3 can reach the patient");
+    check(isStillWaiting(sys, 601) && sys.findAmbulance(1)->isFree && sys.findHospital(1)->availableBeds == 5
+          && sys.getWaitingCount() == 1, "nothing changed after the refusal");
 }
 
 void testHospitalsUnreachable() {
     std::cout << "--- Unreachable hospitals ---" << std::endl;
     System sys;
-    setupSystem(sys, 5, 5, 5);
-    addCase(sys, 701, 2, 3);
+    sys.getGraph().reset(4);
+    sys.getGraph().addRoad(0, 1, 5);
+    // Node 2 (hospital) is disconnected; ambulance at node 1 is reachable from patient at node 0
+    sys.addAmbulance(1, 1);
+    sys.addHospital(1, 2, 5, 5);
+    addCase(sys, 701, 0, 3);
     DispatchInfo info;
     std::string message;
-
-    // These four closures cut off nodes 1, 5, 6 and 7. Ambulances 1 and 12 stay reachable.
-    Graph& graph = sys.getGraph();
-    bool closed = graph.closeRoad(1, 3) && graph.closeRoad(0, 1) && graph.closeRoad(3, 5)
-                  && graph.closeRoad(4, 5);
-    check(closed && !sys.dispatchNext(info, message)
+    check(!sys.dispatchNext(info, message)
           && contains(message, "No hospital with a free bed can be reached") && !contains(message, "ambulance"),
           "dispatch refused: hospitals have beds but none can be reached");
-    check(isStillWaiting(sys, 701) && resourcesUntouched(sys, 5, 5, 5) && sys.getWaitingCount() == 1,
-          "nothing changed after the refusal");
-    check(graph.openRoad(3, 5) && sys.dispatchNext(info, message) && info.ambulanceId == 1
-          && info.hospitalId == 12 && info.hospitalDistance == 6
-          && listToString(info.routeToHospital) == "2 3 5",
-          "after reopening road 3-5 hospital 12 is reachable and chosen");
+    check(isStillWaiting(sys, 701) && sys.findAmbulance(1)->isFree && sys.findHospital(1)->availableBeds == 5
+          && sys.getWaitingCount() == 1, "nothing changed after the refusal");
 }
 
 void testBothUnreachable() {
     std::cout << "--- Both unreachable ---" << std::endl;
     System sys;
-    setupSystem(sys, 5, 5, 5);
-    addCase(sys, 801, 2, 3);
+    sys.getGraph().reset(4);
+    sys.getGraph().addRoad(1, 2, 5);
+    // Patient at node 0 is isolated
+    sys.addAmbulance(1, 1);
+    sys.addHospital(1, 2, 5, 5);
+    addCase(sys, 801, 0, 3);
     DispatchInfo info;
     std::string message;
-
-    // Node 2 has a single road, 2-3. Closing it cuts the patient off from everything.
-    Graph& graph = sys.getGraph();
-    check(graph.closeRoad(2, 3) && !sys.dispatchNext(info, message) && contains(message, "ambulance")
+    check(!sys.dispatchNext(info, message) && contains(message, "ambulance")
           && contains(message, "hospital"), "patient cut off: both problems are reported");
-    check(isStillWaiting(sys, 801) && resourcesUntouched(sys, 5, 5, 5), "nothing changed after the refusal");
-    check(graph.openRoad(2, 3) && sys.dispatchNext(info, message) && info.ambulanceId == 1
-          && info.hospitalId == 1 && info.ambulanceDistance == 7 && info.hospitalDistance == 6,
-          "after reopening road 2-3 the same case is dispatched normally");
-}
-
-void testRoadChangesRoute() {
-    std::cout << "--- Roads change the route ---" << std::endl;
-    System sys;
-    setupSystem(sys, 5, 5, 5);
-    addCase(sys, 901, 2, 3);
-    addCase(sys, 902, 2, 3);
-    DispatchInfo info;
-    std::string message;
-
-    // With road 0-3 closed, ambulance 1 needs 8 (via node 1) and ambulance 12 needs 7
-    check(sys.getGraph().closeRoad(0, 3) && sys.dispatchNext(info, message) && info.caseId == 901
-          && info.ambulanceId == 12 && info.ambulanceDistance == 7
-          && listToString(info.routeToPatient) == "4 3 2",
-          "road 0-3 closed: ambulance 12 is now the nearest (7 against 8)");
-    check(sys.dispatchNext(info, message) && info.caseId == 902 && info.ambulanceId == 1
-          && info.ambulanceDistance == 8 && listToString(info.routeToPatient) == "0 1 3 2",
-          "ambulance 1 takes the detour 0 1 3 2, distance 8 instead of 7");
-}
-
-void testBlockedTopCase() {
-    std::cout << "--- Blocked top case ---" << std::endl;
-    System sys;
-    setupSystem(sys, 5, 5, 5);
-    addCase(sys, 1001, 2, 5);     // top priority, but its road will be closed
-    addCase(sys, 1002, 3, 1);     // low priority, at the busy hub (reachable)
-    DispatchInfo info;
-    std::string message;
-
-    check(sys.getGraph().closeRoad(2, 3) && !sys.dispatchNext(info, message) && contains(message, "1001")
-          && waitingOrderToString(sys) == "1001 1002",
-          "top case 1001 cannot be reached, so the dispatch is refused");
-    check(isStillWaiting(sys, 1001) && isStillWaiting(sys, 1002) && resourcesUntouched(sys, 5, 5, 5)
-          && sys.getWaitingCount() == 2, "the lower-priority case 1002 was not dispatched instead");
-    check(sys.getGraph().openRoad(2, 3) && sys.dispatchNext(info, message) && info.caseId == 1001
-          && waitingOrderToString(sys) == "1002", "after reopening the road 1001 goes first");
+    check(isStillWaiting(sys, 801) && sys.findAmbulance(1)->isFree && sys.findHospital(1)->availableBeds == 5,
+          "nothing changed after the refusal");
 }
 
 int main() {
@@ -312,8 +265,6 @@ int main() {
     testAmbulancesUnreachable();
     testHospitalsUnreachable();
     testBothUnreachable();
-    testRoadChangesRoute();
-    testBlockedTopCase();
     std::cout << std::endl;
     std::cout << "Passed: " << passed << ", Failed: " << failed << std::endl;
     return failed == 0 ? 0 : 1;

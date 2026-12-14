@@ -13,7 +13,7 @@ free bed, and keeps finished cases in a searchable history.
 | Binary heap | `include/Heap.h` | The waiting list (by severity, then arrival) and Dijkstra's priority queue |
 | Hash table (separate chaining) | `include/HashTable.h` | Active cases, ambulances and hospitals by ID |
 | AVL tree | `include/AVLTree.h` | Discharged-case history, sorted by ID |
-| Weighted graph (adjacency list) | `include/Graph.h`, `src/Graph.cpp` | City roads, closed roads, Dijkstra shortest paths |
+| Weighted graph (adjacency list) | `include/Graph.h`, `src/Graph.cpp` | City roads and Dijkstra shortest paths |
 
 No STL containers (`vector`, `list`, `map`, `queue` and so on) are used for these.
 
@@ -25,7 +25,7 @@ PulsePath/
   src/       Graph.cpp, System.cpp, FileHandler.cpp, main.cpp (console), gui_main.cpp (SFML)
   data/      city_map.txt, ambulances.txt, hospitals.txt, cases.txt
   tests/     one test file per stage, plus test_main.cpp (the 14 edge cases)
-  assets/    arial.ttf (font for the GUI)
+  assets/    arial.ttf, front_ambulance.jpg (font and front-page image for the GUI)
   Makefile
 ```
 
@@ -50,7 +50,7 @@ Without make:
 g++ -std=c++11 -Wall -Wextra -Iinclude src\main.cpp src\FileHandler.cpp src\System.cpp src\Graph.cpp -o pulsepath.exe
 ```
 
-Menu option 17 (Save) overwrites the data files. To try the program safely, use a copy:
+Menu option 15 (Save) overwrites the data files. To try the program safely, use a copy:
 
 ```powershell
 Copy-Item data data_demo -Recurse
@@ -84,15 +84,15 @@ mingw32-make test
 ```
 
 Each test prints `[PASS]` or `[FAIL]` lines and ends with a `Passed/Failed` count.
-`tests/test_main.cpp` covers the 14 required edge cases plus the full workflow
-(38 checks). Run it alone with:
+`tests/test_main.cpp` covers the core edge cases plus the full workflow
+(32 checks). Run it alone with:
 
 ```powershell
 g++ -std=c++11 -Wall -Wextra -Iinclude tests\test_main.cpp src\FileHandler.cpp src\System.cpp src\Graph.cpp -o test_main.exe
 .\test_main.exe
 ```
 
-Expected totals: stage 2a 24, 2b 18, 3a 26, 3b 27, stage 4 30, 5a 34, 5b 33, 5c 28, 6a 52, 6b 47, main 38.
+Expected totals: stage 2a 24, 2b 18, 3a 16, 3b 15, stage 4 30, 5a 34, 5b 25, 5c 22, 6a 52, 6b 47, main 32.
 
 ## How the system works
 
@@ -112,7 +112,7 @@ Status order is always Waiting, Dispatched, Delivered, Discharged. Other transit
 
 All four files allow blank lines and `#` comment lines.
 
-- `city_map.txt`: node count; one line per node `id name x y`; road count; one line per road `nodeA nodeB length [open|closed]`.
+- `city_map.txt`: node count; one line per node `id name x y`; road count; one line per road `nodeA nodeB length`.
 - `ambulances.txt`: count; one line per ambulance `id location free` (`free` is 1 or 0).
 - `hospitals.txt`: count; one line per hospital `id location totalBeds availableBeds`.
 - `cases.txt`: `nextArrivalNumber eventCounter`; case count; one line per case
@@ -134,6 +134,6 @@ A missing or damaged file is reported with the file name and line number, and th
 ## Limits and simplifications
 
 - Roads are two-way with equal length in both directions (no one-way roads).
-- No simulation clock and no moving ambulances. Closing a road affects only later dispatches.
+- Dispatch computes the shortest path and animates the ambulance along the route in the GUI; status transitions (`Delivered`, `Discharged`) are triggered explicitly by the dispatcher.
 - If the top-priority case cannot be dispatched, nothing is dispatched, even if a lower case could be.
 - Patient names and emergency types are one word each (use `_` for spaces).

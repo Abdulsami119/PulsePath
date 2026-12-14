@@ -64,26 +64,6 @@ void testBuildingGraph(Graph& graph) {
 
     check(neighborsToString(graph, 2) == "3 0 1", "neighbors of node 2 are in head-insert order: 3 0 1");
     check(graph.getRoadsFrom(4).isEmpty(), "node 4 has no roads");
-}
-
-void testClosingRoads(Graph& graph) {
-    std::cout << "--- Closing and reopening roads ---" << std::endl;
-    check(graph.isRoadOpen(0, 1) && graph.isRoadOpen(1, 2), "roads start open");
-
-    check(graph.closeRoad(0, 1) && !graph.isRoadOpen(0, 1) && !graph.isRoadOpen(1, 0),
-          "closeRoad closes both directions");
-    check(graph.roadExists(0, 1) && graph.getRoadLength(0, 1) == 4 && graph.countRoads() == 4,
-          "a closed road still exists with its length");
-    check(graph.isRoadOpen(1, 2) && graph.isRoadOpen(0, 2) && graph.isRoadOpen(2, 3),
-          "other roads stay open");
-    check(!graph.closeRoad(0, 1) && !graph.closeRoad(1, 0), "closing a closed road returns false");
-    check(!graph.closeRoad(0, 3) && !graph.closeRoad(0, 9), "closing a missing road returns false");
-    check(!graph.isRoadOpen(0, 3), "isRoadOpen is false for a missing road");
-
-    check(graph.openRoad(1, 0) && graph.isRoadOpen(0, 1) && graph.isRoadOpen(1, 0),
-          "reopen works with the nodes in either order");
-    check(!graph.openRoad(0, 1), "reopening an open road returns false");
-    check(!graph.openRoad(3, 4), "reopening a missing road returns false");
 
     graph.reset(3);
     check(graph.getNodeCount() == 3 && graph.countRoads() == 0 && !graph.roadExists(0, 1),
@@ -93,7 +73,6 @@ void testClosingRoads(Graph& graph) {
 int main() {
     Graph graph;
     testBuildingGraph(graph);
-    testClosingRoads(graph);
     std::cout << std::endl;
     std::cout << "Passed: " << passed << ", Failed: " << failed << std::endl;
     return failed == 0 ? 0 : 1;

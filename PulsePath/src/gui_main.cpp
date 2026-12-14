@@ -7,11 +7,13 @@
 #include "FileHandler.h"
 #include "Widgets.h"
 
+static const float WINDOW_W = 1440.f;
+static const float WINDOW_H = 820.f;
 static const int MAX_FIELDS = 5;
 static const int MAX_LINES = 18;
-static const int WAITING_VISIBLE = 5;
-static const int PROGRESS_VISIBLE = 4;
-static const int RESOURCE_VISIBLE = 6;
+static const int WAITING_VISIBLE = 6;
+static const int PROGRESS_VISIBLE = 5;
+static const int RESOURCE_VISIBLE = 8;
 static const int HISTORY_PAGE_SIZE = 12;
 
 enum StatusKind {
@@ -124,10 +126,10 @@ static MapTransform computeMapTransform(const Graph& graph) {
     }
 
     // Target drawable area inside the map panel (leaves room for top banner and bottom legend)
-    const float targetLeft = 56.f;
-    const float targetTop = 122.f;
-    const float targetW = 740.f;
-    const float targetH = 478.f;
+    const float targetLeft = 64.f;
+    const float targetTop = 126.f;
+    const float targetW = 865.f;
+    const float targetH = 574.f;
 
     float spanX = maxX - minX;
     float spanY = maxY - minY;
@@ -158,25 +160,6 @@ static sf::Vector2f nodeScreenPos(const Graph& graph, const MapTransform& t, int
     const MapNode& info = graph.getNodeInfo(node);
     return sf::Vector2f(t.offsetX + (static_cast<float>(info.x) - t.minX) * t.scale,
                         t.offsetY + (static_cast<float>(info.y) - t.minY) * t.scale);
-}
-
-static float pointToSegmentDistSq(float px, float py, sf::Vector2f a, sf::Vector2f b) {
-    float dx = b.x - a.x;
-    float dy = b.y - a.y;
-    float lenSq = dx * dx + dy * dy;
-    if (lenSq <= 0.0001f) {
-        float ex = px - a.x;
-        float ey = py - a.y;
-        return ex * ex + ey * ey;
-    }
-    float proj = ((px - a.x) * dx + (py - a.y) * dy) / lenSq;
-    if (proj < 0.f) proj = 0.f;
-    if (proj > 1.f) proj = 1.f;
-    float cx = a.x + proj * dx;
-    float cy = a.y + proj * dy;
-    float ex = px - cx;
-    float ey = py - cy;
-    return ex * ex + ey * ey;
 }
 
 // ---------- Drawing helpers ----------
@@ -256,7 +239,172 @@ static void drawRoute(sf::RenderWindow& window, const Graph& graph, const MapTra
     }
 }
 
+// Static Hospital icon: building card with roof tab, medical cross, and label
+static void drawHospitalIcon(sf::RenderWindow& window, const sf::Font& font,
+                             float x, float y, const std::string& label, bool hasFreeBed) {
+    sf::Color bodyColor = hasFreeBed ? sf::Color(192, 46, 58) : sf::Color(102, 42, 48);
+
+    sf::RectangleShape roof(sf::Vector2f(16.f, 4.f));
+    roof.setPosition(x + 15.f, y - 4.f);
+    roof.setFillColor(sf::Color(240, 244, 250));
+    window.draw(roof);
+
+    sf::RectangleShape box(sf::Vector2f(46.f, 18.f));
+    box.setPosition(x, y);
+    box.setFillColor(bodyColor);
+    box.setOutlineThickness(1.f);
+    box.setOutlineColor(sf::Color::White);
+    window.draw(box);
+
+    // White medical cross on the left
+    sf::RectangleShape crossH(sf::Vector2f(10.f, 3.f));
+    crossH.setPosition(x + 4.f, y + 7.5f);
+    crossH.setFillColor(sf::Color::White);
+    window.draw(crossH);
+    sf::RectangleShape crossV(sf::Vector2f(3.f, 10.f));
+    crossV.setPosition(x + 7.5f, y + 4.f);
+    crossV.setFillColor(sf::Color::White);
+    window.draw(crossV);
+
+    drawCentered(window, font, label, x + 31.f, y + 8.f, 11, sf::Color::White);
+}
+
+// Static Patient icon: person silhouette inside a colored badge beside the patient's node
+static void drawPatientIcon(sf::RenderWindow& window, const sf::Font& font,
+                            float cx, float cy, int caseId, int severity, bool isDispatched) {
+    sf::Color badgeFill = isDispatched ? sf::Color(235, 130, 38) : sf::Color(238, 198, 52);
+    sf::Color borderCol = severityColor(severity);
+
+    sf::CircleShape badge(11.f);
+    badge.setOrigin(11.f, 11.f);
+    badge.setPosition(cx, cy);
+    badge.setFillColor(badgeFill);
+    badge.setOutlineThickness(2.f);
+    badge.setOutlineColor(borderCol);
+    window.draw(badge);
+
+    // Person head + shoulders silhouette
+    sf::CircleShape head(3.2f);
+    head.setOrigin(3.2f, 3.2f);
+    head.setPosition(cx, cy - 4.f);
+    head.setFillColor(sf::Color(22, 26, 36));
+    window.draw(head);
+
+    sf::RectangleShape torso(sf::Vector2f(10.f, 6.f));
+    torso.setOrigin(5.f, 0.f);
+    torso.setPosition(cx, cy + 0.5f);
+    torso.setFillColor(sf::Color(22, 26, 36));
+    window.draw(torso);
+
+    // Small case tag underneath
+    sf::RectangleShape tag(sf::Vector2f(32.f, 12.f));
+    tag.setOrigin(16.f, 0.f);
+    tag.setPosition(cx, cy + 12.f);
+    tag.setFillColor(sf::Color(18, 22, 32, 230));
+    tag.setOutlineThickness(1.f);
+    tag.setOutlineColor(badgeFill);
+    window.draw(tag);
+    drawCentered(window, font, "P#" + intToText(caseId), cx, cy + 17.5f, 9, sf::Color(255, 240, 180));
+}
+
+// Ambulance icon: vehicle body, cab, wheels, medical cross, siren light, and ID tag
+static void drawAmbulanceIcon(sf::RenderWindow& window, const sf::Font& font,
+                              float cx, float cy, const std::string& label,
+                              bool isFree, bool isMoving, bool facingLeft, bool sirenRed) {
+    if (isMoving) {
+        sf::CircleShape glow(22.f);
+        glow.setOrigin(22.f, 22.f);
+        glow.setPosition(cx, cy);
+        glow.setFillColor(sf::Color(55, 210, 230, 55));
+        glow.setOutlineThickness(1.5f);
+        glow.setOutlineColor(sf::Color(110, 235, 255, 180));
+        window.draw(glow);
+    }
+
+    float dir = facingLeft ? -1.f : 1.f;
+    sf::Color bodyFill(242, 246, 252);
+    sf::Color accentFill = isMoving ? sf::Color(230, 62, 68)
+                                    : (isFree ? sf::Color(40, 165, 92) : sf::Color(220, 130, 38));
+
+    // Main rear box
+    sf::RectangleShape body(sf::Vector2f(22.f, 13.f));
+    body.setOrigin(11.f, 6.5f);
+    body.setPosition(cx - dir * 4.f, cy - 1.f);
+    body.setFillColor(bodyFill);
+    body.setOutlineThickness(1.f);
+    body.setOutlineColor(accentFill);
+    window.draw(body);
+
+    // Front cab
+    sf::RectangleShape cab(sf::Vector2f(9.f, 9.f));
+    cab.setOrigin(4.5f, 4.5f);
+    cab.setPosition(cx + dir * 11.5f, cy + 1.f);
+    cab.setFillColor(bodyFill);
+    cab.setOutlineThickness(1.f);
+    cab.setOutlineColor(accentFill);
+    window.draw(cab);
+
+    // Windshield
+    sf::RectangleShape glass(sf::Vector2f(5.f, 4.5f));
+    glass.setOrigin(2.5f, 2.25f);
+    glass.setPosition(cx + dir * 12.5f, cy - 0.5f);
+    glass.setFillColor(sf::Color(65, 125, 195));
+    window.draw(glass);
+
+    // Roof siren light
+    sf::RectangleShape siren(sf::Vector2f(6.f, 3.f));
+    siren.setOrigin(3.f, 1.5f);
+    siren.setPosition(cx + dir * 2.f, cy - 9.f);
+    siren.setFillColor(isMoving ? (sirenRed ? sf::Color(255, 65, 65) : sf::Color(70, 165, 255))
+                                : accentFill);
+    window.draw(siren);
+
+    // Medical cross on cargo side
+    sf::RectangleShape ch(sf::Vector2f(7.f, 2.2f));
+    ch.setOrigin(3.5f, 1.1f);
+    ch.setPosition(cx - dir * 4.f, cy - 1.f);
+    ch.setFillColor(accentFill);
+    window.draw(ch);
+    sf::RectangleShape cv(sf::Vector2f(2.2f, 7.f));
+    cv.setOrigin(1.1f, 3.5f);
+    cv.setPosition(cx - dir * 4.f, cy - 1.f);
+    cv.setFillColor(accentFill);
+    window.draw(cv);
+
+    // Wheels
+    sf::CircleShape w1(3.f);
+    w1.setOrigin(3.f, 3.f);
+    w1.setPosition(cx - 8.f, cy + 6.5f);
+    w1.setFillColor(sf::Color(28, 32, 42));
+    w1.setOutlineThickness(1.f);
+    w1.setOutlineColor(sf::Color(190, 200, 215));
+    window.draw(w1);
+
+    sf::CircleShape w2(3.f);
+    w2.setOrigin(3.f, 3.f);
+    w2.setPosition(cx + 8.f, cy + 6.5f);
+    w2.setFillColor(sf::Color(28, 32, 42));
+    w2.setOutlineThickness(1.f);
+    w2.setOutlineColor(sf::Color(190, 200, 215));
+    window.draw(w2);
+
+    // ID pill above vehicle
+    sf::RectangleShape tag(sf::Vector2f(24.f, 12.f));
+    tag.setOrigin(12.f, 6.f);
+    tag.setPosition(cx, cy - 17.f);
+    tag.setFillColor(accentFill);
+    tag.setOutlineThickness(1.f);
+    tag.setOutlineColor(sf::Color::White);
+    window.draw(tag);
+    drawCentered(window, font, label, cx, cy - 17.5f, 10, sf::Color::White);
+}
+
 // ---------- UI State & Hit Tracking ----------
+
+enum ScreenMode {
+    SCREEN_FRONT,
+    SCREEN_DISPATCH
+};
 
 struct RowHit {
     int id;
@@ -267,6 +415,7 @@ struct RowHit {
 };
 
 struct AppState {
+    ScreenMode screen;
     System* sys;
     std::string folder;
     DispatchInfo route;
@@ -277,8 +426,6 @@ struct AppState {
     int selectedCaseId;
     int selectedNode;
     int hoveredNode;
-    int hoveredRoadA;
-    int hoveredRoadB;
 
     int waitingScroll;
     int progressScroll;
@@ -290,6 +437,7 @@ struct AppState {
     StatusKind statusKind;
 
     sf::Clock clickClock;
+    sf::Clock animClock;
     int lastClickedCaseId;
 
     // Interactive sidebar hit targets rebuilt each frame
@@ -307,8 +455,8 @@ struct AppState {
     int historyHitCount;
 
     AppState()
-        : sys(nullptr), folder("data"), hasRoute(false), dirty(false), shouldClose(false),
-          selectedCaseId(NO_ID), selectedNode(-1), hoveredNode(-1), hoveredRoadA(-1), hoveredRoadB(-1),
+        : screen(SCREEN_FRONT), sys(nullptr), folder("data"), hasRoute(false), dirty(false), shouldClose(false),
+          selectedCaseId(NO_ID), selectedNode(-1), hoveredNode(-1),
           waitingScroll(0), progressScroll(0), ambulanceScroll(0), hospitalScroll(0), historyPage(0),
           statusKind(STATUS_INFO), lastClickedCaseId(NO_ID),
           waitingHitCount(0), progressHitCount(0), ambulanceHitCount(0), hospitalHitCount(0),
@@ -345,10 +493,8 @@ static void collectInProgressIds(const System& sys, LinkedList<int>& outIds) {
 
 static void updateMapHover(AppState& app, const MapTransform& t, float mx, float my) {
     app.hoveredNode = -1;
-    app.hoveredRoadA = -1;
-    app.hoveredRoadB = -1;
 
-    if (!pointInRect(mx, my, 10.f, 58.f, 835.f, 584.f)) {
+    if (!pointInRect(mx, my, 10.f, 58.f, 975.f, 688.f)) {
         return;
     }
 
@@ -366,27 +512,104 @@ static void updateMapHover(AppState& app, const MapTransform& t, float mx, float
             app.hoveredNode = i;
         }
     }
-    if (app.hoveredNode != -1) {
-        return;
-    }
+}
 
-    float bestRoadDistSq = 8.f * 8.f;
-    for (int i = 0; i < nodeTotal; i++) {
-        sf::Vector2f a = nodeScreenPos(graph, t, i);
-        for (ListNode<Road>* cur = graph.getRoadsFrom(i).getHead(); cur != nullptr; cur = cur->next) {
-            int j = cur->data.to;
-            if (j < i) {
-                continue;
-            }
-            sf::Vector2f b = nodeScreenPos(graph, t, j);
-            float dSq = pointToSegmentDistSq(mx, my, a, b);
-            if (dSq <= bestRoadDistSq) {
-                bestRoadDistSq = dSq;
-                app.hoveredRoadA = i;
-                app.hoveredRoadB = j;
-            }
+struct AnimState {
+    sf::Vector2f pos;
+    bool facingLeft;
+    bool sirenRed;
+    std::string phaseLabel;
+};
+
+static AnimState computeAnimatedAmbulance(const Graph& graph, const MapTransform& t,
+                                          const DispatchInfo& route, float elapsedSec) {
+    AnimState out;
+    out.pos = sf::Vector2f(427.f, 355.f);
+    out.facingLeft = false;
+    out.sirenRed = (static_cast<int>(elapsedSec * 6.f) % 2) == 0;
+    out.phaseLabel = "En route to Patient";
+
+    sf::Vector2f pts[256];
+    int count = 0;
+    for (ListNode<int>* c = route.routeToPatient.getHead(); c != nullptr && count < 256; c = c->next) {
+        if (graph.isValidNode(c->data)) {
+            pts[count++] = nodeScreenPos(graph, t, c->data);
         }
     }
+    int patientIdx = (count > 0) ? (count - 1) : 0;
+    for (ListNode<int>* c = route.routeToHospital.getHead(); c != nullptr && count < 256; c = c->next) {
+        if (graph.isValidNode(c->data)) {
+            sf::Vector2f p = nodeScreenPos(graph, t, c->data);
+            if (count > 0 && c == route.routeToHospital.getHead()
+                && std::fabs(p.x - pts[count - 1].x) < 0.5f && std::fabs(p.y - pts[count - 1].y) < 0.5f) {
+                continue;
+            }
+            pts[count++] = p;
+        }
+    }
+    if (count <= 0) {
+        return out;
+    }
+    out.pos = pts[0];
+    if (count == 1) {
+        out.phaseLabel = "At Patient / Hospital";
+        return out;
+    }
+
+    float cumDist[256];
+    cumDist[0] = 0.f;
+    for (int i = 1; i < count; i++) {
+        float dx = pts[i].x - pts[i - 1].x;
+        float dy = pts[i].y - pts[i - 1].y;
+        cumDist[i] = cumDist[i - 1] + std::sqrt(dx * dx + dy * dy);
+    }
+
+    float patientDist = cumDist[patientIdx];
+    float totalDist = cumDist[count - 1];
+    if (totalDist < 1.f) {
+        out.phaseLabel = "At Hospital";
+        return out;
+    }
+
+    const float speed = 135.f;
+    const float pickupPause = 0.55f;
+    const float arrivePause = 1.4f;
+    float leg1Time = patientDist / speed;
+    float leg2Time = (totalDist - patientDist) / speed;
+    float cycleTime = leg1Time + pickupPause + leg2Time + arrivePause;
+    if (cycleTime <= 0.01f) {
+        return out;
+    }
+
+    float tCycle = std::fmod(elapsedSec, cycleTime);
+    float targetDist = 0.f;
+    if (tCycle < leg1Time) {
+        targetDist = tCycle * speed;
+        out.phaseLabel = "Moving to Patient";
+    } else if (tCycle < leg1Time + pickupPause) {
+        targetDist = patientDist;
+        out.phaseLabel = "Picking up Patient";
+    } else if (tCycle < leg1Time + pickupPause + leg2Time) {
+        targetDist = patientDist + (tCycle - leg1Time - pickupPause) * speed;
+        out.phaseLabel = "Transporting to H" + intToText(route.hospitalId);
+    } else {
+        targetDist = totalDist;
+        out.phaseLabel = "Arrived at H" + intToText(route.hospitalId);
+    }
+
+    for (int i = 1; i < count; i++) {
+        if (targetDist <= cumDist[i] || i == count - 1) {
+            float segLen = cumDist[i] - cumDist[i - 1];
+            float frac = (segLen > 0.001f) ? ((targetDist - cumDist[i - 1]) / segLen) : 0.f;
+            if (frac < 0.f) frac = 0.f;
+            if (frac > 1.f) frac = 1.f;
+            out.pos.x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * frac;
+            out.pos.y = pts[i - 1].y + (pts[i].y - pts[i - 1].y) * frac;
+            out.facingLeft = (pts[i].x < pts[i - 1].x - 1.f);
+            break;
+        }
+    }
+    return out;
 }
 
 static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppState& app,
@@ -395,7 +618,7 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
     const Graph& graph = sys.getGraph();
     int nodeTotal = graph.getNodeCount();
 
-    sf::RectangleShape frame(sf::Vector2f(835.f, 608.f));
+    sf::RectangleShape frame(sf::Vector2f(975.f, 724.f));
     frame.setPosition(10.f, 58.f);
     frame.setFillColor(sf::Color(20, 24, 34));
     frame.setOutlineThickness(1.f);
@@ -403,33 +626,28 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
     window.draw(frame);
 
     // Subtle grid lines for spatial orientation
-    for (float gx = 70.f; gx < 835.f; gx += 70.f) {
-        sf::RectangleShape vline(sf::Vector2f(1.f, 584.f));
+    for (float gx = 70.f; gx < 975.f; gx += 70.f) {
+        sf::RectangleShape vline(sf::Vector2f(1.f, 688.f));
         vline.setPosition(10.f + gx, 58.f);
         vline.setFillColor(sf::Color(28, 33, 46));
         window.draw(vline);
     }
-    for (float gy = 70.f; gy < 584.f; gy += 70.f) {
-        sf::RectangleShape hline(sf::Vector2f(833.f, 1.f));
+    for (float gy = 70.f; gy < 688.f; gy += 70.f) {
+        sf::RectangleShape hline(sf::Vector2f(973.f, 1.f));
         hline.setPosition(11.f, 58.f + gy);
         hline.setFillColor(sf::Color(28, 33, 46));
         window.draw(hline);
     }
 
-    // Road lines
+    // Road lines (all roads are open)
     for (int i = 0; i < nodeTotal; i++) {
         for (ListNode<Road>* cur = graph.getRoadsFrom(i).getHead(); cur != nullptr; cur = cur->next) {
             const Road& road = cur->data;
             if (road.to < i) {
                 continue;
             }
-            bool isHovered = (app.hoveredRoadA == i && app.hoveredRoadB == road.to)
-                             || (app.hoveredRoadA == road.to && app.hoveredRoadB == i);
-            sf::Color color = road.isOpen
-                              ? (isHovered ? sf::Color(175, 195, 225) : sf::Color(95, 108, 132))
-                              : (isHovered ? sf::Color(255, 105, 105) : sf::Color(210, 58, 58));
-            float thickness = isHovered ? 4.f : (road.isOpen ? 2.f : 3.f);
-            drawLine(window, nodeScreenPos(graph, t, i), nodeScreenPos(graph, t, road.to), thickness, color);
+            drawLine(window, nodeScreenPos(graph, t, i), nodeScreenPos(graph, t, road.to),
+                     2.f, sf::Color(95, 108, 132));
         }
     }
 
@@ -439,7 +657,7 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
         drawRoute(window, graph, t, app.route.routeToHospital, sf::Color(55, 210, 230));
     }
 
-    // Road length labels (and closed [X] marker)
+    // Road length labels
     for (int i = 0; i < nodeTotal; i++) {
         for (ListNode<Road>* cur = graph.getRoadsFrom(i).getHead(); cur != nullptr; cur = cur->next) {
             const Road& road = cur->data;
@@ -450,14 +668,12 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
             sf::Vector2f b = nodeScreenPos(graph, t, road.to);
             float mx = (a.x + b.x) / 2.f;
             float my = (a.y + b.y) / 2.f;
-            std::string label = road.isOpen ? intToText(road.length) : ("X " + intToText(road.length));
-            sf::RectangleShape bg(sf::Vector2f(road.isOpen ? 20.f : 32.f, 15.f));
-            bg.setOrigin(bg.getSize().x / 2.f, bg.getSize().y / 2.f);
+            sf::RectangleShape bg(sf::Vector2f(20.f, 15.f));
+            bg.setOrigin(10.f, 7.5f);
             bg.setPosition(mx, my);
             bg.setFillColor(sf::Color(20, 24, 34, 210));
             window.draw(bg);
-            drawCentered(window, font, label, mx, my - 1.f, 11,
-                         road.isOpen ? sf::Color(195, 205, 220) : sf::Color(255, 135, 135));
+            drawCentered(window, font, intToText(road.length), mx, my - 1.f, 11, sf::Color(195, 205, 220));
         }
     }
 
@@ -516,9 +732,10 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
                      isSelected || isHovered ? sf::Color(235, 242, 255) : sf::Color(170, 182, 205));
     }
 
-    // Hospital and ambulance markers stacked above nodes
+    // Static Hospital icons, static Patient icons, and static/moving Ambulance icons
     int* hospitalStack = new int[nodeTotal]();
     int* ambulanceStack = new int[nodeTotal]();
+    int* patientStack = new int[nodeTotal]();
 
     LinkedList<int> hospitalIds;
     sys.getHospitalIds(hospitalIds);
@@ -529,13 +746,19 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
         }
         sf::Vector2f p = nodeScreenPos(graph, t, h->location);
         int level = hospitalStack[h->location]++;
-        sf::RectangleShape marker(sf::Vector2f(30.f, 16.f));
-        marker.setPosition(p.x + 4.f, p.y - 34.f - 18.f * level);
-        marker.setFillColor(h->hasFreeBed() ? sf::Color(195, 52, 62) : sf::Color(105, 42, 48));
-        marker.setOutlineThickness(1.f);
-        marker.setOutlineColor(sf::Color::White);
-        window.draw(marker);
-        drawCentered(window, font, "H" + intToText(h->id), p.x + 19.f, p.y - 27.f - 18.f * level, 11, sf::Color::White);
+        drawHospitalIcon(window, font, p.x + 6.f, p.y - 38.f - 24.f * level,
+                         "H" + intToText(h->id), h->hasFreeBed());
+    }
+
+    for (ListNode<int>* cur = caseIds.getHead(); cur != nullptr; cur = cur->next) {
+        const Emergency* e = sys.findEmergency(cur->data);
+        if (e == nullptr || !graph.isValidNode(e->location) || e->status == DELIVERED) {
+            continue;
+        }
+        sf::Vector2f p = nodeScreenPos(graph, t, e->location);
+        int level = patientStack[e->location]++;
+        drawPatientIcon(window, font, p.x + 28.f, p.y - 6.f + 34.f * level,
+                        e->id, e->severity, e->status == DISPATCHED);
     }
 
     LinkedList<int> ambulanceIds;
@@ -545,22 +768,29 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
         if (a == nullptr || !graph.isValidNode(a->location)) {
             continue;
         }
+        if (app.hasRoute && a->id == app.route.ambulanceId) {
+            continue; // drawn animated along the route below
+        }
         sf::Vector2f p = nodeScreenPos(graph, t, a->location);
         int level = ambulanceStack[a->location]++;
-        sf::RectangleShape marker(sf::Vector2f(30.f, 16.f));
-        marker.setPosition(p.x - 34.f, p.y - 34.f - 18.f * level);
-        marker.setFillColor(a->isFree ? sf::Color(40, 152, 84) : sf::Color(210, 122, 34));
-        marker.setOutlineThickness(1.f);
-        marker.setOutlineColor(sf::Color::White);
-        window.draw(marker);
-        drawCentered(window, font, "A" + intToText(a->id), p.x - 19.f, p.y - 27.f - 18.f * level, 11, sf::Color::White);
+        drawAmbulanceIcon(window, font, p.x - 24.f, p.y - 34.f - 32.f * level,
+                          "A" + intToText(a->id), a->isFree, false, false, false);
     }
 
     delete[] hospitalStack;
     delete[] ambulanceStack;
+    delete[] patientStack;
+
+    // Animated moving ambulance along active route
+    AnimState anim;
+    if (app.hasRoute) {
+        anim = computeAnimatedAmbulance(graph, t, app.route, app.animClock.getElapsedTime().asSeconds());
+        drawAmbulanceIcon(window, font, anim.pos.x, anim.pos.y,
+                          "A" + intToText(app.route.ambulanceId), false, true, anim.facingLeft, anim.sirenRed);
+    }
 
     // Top-left map banner (route info or quick tip)
-    sf::RectangleShape banner(sf::Vector2f(819.f, 28.f));
+    sf::RectangleShape banner(sf::Vector2f(959.f, 28.f));
     banner.setPosition(18.f, 64.f);
     banner.setFillColor(sf::Color(16, 20, 29, 220));
     banner.setOutlineThickness(1.f);
@@ -568,52 +798,143 @@ static void drawMap(sf::RenderWindow& window, const sf::Font& font, const AppSta
     window.draw(banner);
 
     if (app.hasRoute) {
-        std::string info = "Route for Case #" + intToText(app.route.caseId)
-                           + " | A" + intToText(app.route.ambulanceId) + " -> Patient (dist "
-                           + intToText(app.route.ambulanceDistance) + ") -> H"
-                           + intToText(app.route.hospitalId) + " (dist "
-                           + intToText(app.route.hospitalDistance) + ")";
+        std::string info = "Case #" + intToText(app.route.caseId)
+                           + " | A" + intToText(app.route.ambulanceId) + ": " + anim.phaseLabel
+                           + " (d=" + intToText(app.route.ambulanceDistance)
+                           + " + " + intToText(app.route.hospitalDistance) + ")";
         drawText(window, font, info, 26.f, 69.f, 13, sf::Color(135, 225, 245));
         hideRouteBtn.draw(window);
     } else if (app.selectedNode >= 0 && graph.isValidNode(app.selectedNode)) {
         std::string tip = "Node " + nodeLabel(sys, app.selectedNode)
-                          + " selected — click 'Add Case' to prefill location, or click any road to close/reopen.";
+                          + " selected - click '+ Add Case' to prefill this location.";
         drawText(window, font, tip, 26.f, 69.f, 13, sf::Color(160, 215, 255));
     } else {
         drawText(window, font,
-                 "Tip: Click a case on the right to act on it, click a node to prefill location, or click a road to close/reopen.",
+                 "Tip: Click a case on the right to act on it, or click a map node to prefill location.",
                  26.f, 69.f, 13, sf::Color(145, 158, 182));
     }
 
-    // Compact legend bar along bottom of map frame
-    sf::RectangleShape legendBg(sf::Vector2f(833.f, 24.f));
-    legendBg.setPosition(11.f, 641.f);
+    // Legend bar along bottom of map frame with actual symbol previews
+    sf::RectangleShape legendBg(sf::Vector2f(973.f, 34.f));
+    legendBg.setPosition(11.f, 747.f);
     legendBg.setFillColor(sf::Color(28, 33, 46));
     window.draw(legendBg);
 
-    float lx = 20.f;
-    const float ly = 646.f;
-    auto drawSwatch = [&](sf::Color c, const std::string& text) {
-        sf::RectangleShape sw(sf::Vector2f(10.f, 10.f));
-        sw.setPosition(lx, ly + 3.f);
-        sw.setFillColor(c);
-        window.draw(sw);
-        drawText(window, font, text, lx + 14.f, ly, 12, sf::Color(195, 204, 220));
-        lx += 14.f + static_cast<float>(text.size()) * 6.8f + 12.f;
-    };
-    drawSwatch(sf::Color(95, 108, 132), "Open");
-    drawSwatch(sf::Color(210, 58, 58), "Closed");
-    drawSwatch(sf::Color(240, 215, 60), "Waiting");
-    drawSwatch(sf::Color(255, 145, 45), "Dispatched");
-    drawSwatch(sf::Color(55, 210, 230), "To Hosp");
-    drawSwatch(sf::Color(195, 52, 62), "H=Hosp");
-    drawSwatch(sf::Color(40, 152, 84), "A=Free");
-    drawSwatch(sf::Color(210, 122, 34), "A=Busy");
+    float lx = 22.f;
+    const float ly = 755.f;
+    const float midY = 764.f;
+
+    // 1. Road line symbol
+    drawLine(window, sf::Vector2f(lx, midY), sf::Vector2f(lx + 18.f, midY), 2.5f, sf::Color(95, 108, 132));
+    drawText(window, font, "Road", lx + 24.f, ly, 12, sf::Color(205, 214, 230));
+    lx += 68.f;
+
+    // 2. Route to Patient line symbol
+    drawLine(window, sf::Vector2f(lx, midY), sf::Vector2f(lx + 18.f, midY), 5.f, sf::Color(255, 150, 40));
+    drawText(window, font, "To Patient", lx + 24.f, ly, 12, sf::Color(205, 214, 230));
+    lx += 98.f;
+
+    // 3. Route to Hospital line symbol
+    drawLine(window, sf::Vector2f(lx, midY), sf::Vector2f(lx + 18.f, midY), 5.f, sf::Color(55, 210, 230));
+    drawText(window, font, "To Hosp", lx + 24.f, ly, 12, sf::Color(205, 214, 230));
+    lx += 86.f;
+
+    // 4. Node circle symbol
+    sf::CircleShape nodeSym(6.f);
+    nodeSym.setOrigin(6.f, 6.f);
+    nodeSym.setPosition(lx + 7.f, midY);
+    nodeSym.setFillColor(sf::Color(46, 86, 155));
+    nodeSym.setOutlineThickness(1.5f);
+    nodeSym.setOutlineColor(sf::Color(195, 210, 235));
+    window.draw(nodeSym);
+    drawText(window, font, "Node", lx + 19.f, ly, 12, sf::Color(205, 214, 230));
+    lx += 64.f;
+
+    // 5. Patient static icon symbol
+    sf::CircleShape patSym(8.f);
+    patSym.setOrigin(8.f, 8.f);
+    patSym.setPosition(lx + 8.f, midY);
+    patSym.setFillColor(sf::Color(238, 198, 52));
+    patSym.setOutlineThickness(1.5f);
+    patSym.setOutlineColor(sf::Color(235, 82, 82));
+    window.draw(patSym);
+    sf::CircleShape patHead(2.3f);
+    patHead.setOrigin(2.3f, 2.3f);
+    patHead.setPosition(lx + 8.f, midY - 2.5f);
+    patHead.setFillColor(sf::Color(22, 26, 36));
+    window.draw(patHead);
+    sf::RectangleShape patBody(sf::Vector2f(7.f, 4.f));
+    patBody.setOrigin(3.5f, 0.f);
+    patBody.setPosition(lx + 8.f, midY + 0.5f);
+    patBody.setFillColor(sf::Color(22, 26, 36));
+    window.draw(patBody);
+    drawText(window, font, "Patient (Static)", lx + 22.f, ly, 12, sf::Color(205, 214, 230));
+    lx += 120.f;
+
+    // 6. Hospital static icon symbol
+    sf::RectangleShape hospSym(sf::Vector2f(16.f, 13.f));
+    hospSym.setPosition(lx, midY - 6.5f);
+    hospSym.setFillColor(sf::Color(192, 46, 58));
+    hospSym.setOutlineThickness(1.f);
+    hospSym.setOutlineColor(sf::Color::White);
+    window.draw(hospSym);
+    sf::RectangleShape hCrossH(sf::Vector2f(8.f, 2.4f));
+    hCrossH.setPosition(lx + 4.f, midY - 1.2f);
+    hCrossH.setFillColor(sf::Color::White);
+    window.draw(hCrossH);
+    sf::RectangleShape hCrossV(sf::Vector2f(2.4f, 8.f));
+    hCrossV.setPosition(lx + 6.8f, midY - 4.f);
+    hCrossV.setFillColor(sf::Color::White);
+    window.draw(hCrossV);
+    drawText(window, font, "Hospital (Static)", lx + 22.f, ly, 12, sf::Color(205, 214, 230));
+    lx += 126.f;
+
+    // 7. Free Ambulance icon symbol
+    sf::RectangleShape ambFreeBox(sf::Vector2f(16.f, 11.f));
+    ambFreeBox.setPosition(lx, midY - 6.f);
+    ambFreeBox.setFillColor(sf::Color(242, 246, 252));
+    ambFreeBox.setOutlineThickness(1.f);
+    ambFreeBox.setOutlineColor(sf::Color(40, 165, 92));
+    window.draw(ambFreeBox);
+    sf::RectangleShape aCrossH(sf::Vector2f(6.f, 2.f));
+    aCrossH.setPosition(lx + 5.f, midY - 1.5f);
+    aCrossH.setFillColor(sf::Color(40, 165, 92));
+    window.draw(aCrossH);
+    sf::RectangleShape aCrossV(sf::Vector2f(2.f, 6.f));
+    aCrossV.setPosition(lx + 7.f, midY - 3.5f);
+    aCrossV.setFillColor(sf::Color(40, 165, 92));
+    window.draw(aCrossV);
+    drawText(window, font, "Amb (Free)", lx + 22.f, ly, 12, sf::Color(205, 214, 230));
+    lx += 100.f;
+
+    // 8. Moving Ambulance icon symbol
+    sf::CircleShape ambGlow(9.f);
+    ambGlow.setOrigin(9.f, 9.f);
+    ambGlow.setPosition(lx + 8.f, midY);
+    ambGlow.setFillColor(sf::Color(55, 210, 230, 55));
+    ambGlow.setOutlineThickness(1.f);
+    ambGlow.setOutlineColor(sf::Color(110, 235, 255, 190));
+    window.draw(ambGlow);
+    sf::RectangleShape ambMovBox(sf::Vector2f(14.f, 10.f));
+    ambMovBox.setPosition(lx + 1.f, midY - 5.f);
+    ambMovBox.setFillColor(sf::Color(242, 246, 252));
+    ambMovBox.setOutlineThickness(1.f);
+    ambMovBox.setOutlineColor(sf::Color(230, 62, 68));
+    window.draw(ambMovBox);
+    sf::RectangleShape mCrossH(sf::Vector2f(6.f, 2.f));
+    mCrossH.setPosition(lx + 5.f, midY - 1.f);
+    mCrossH.setFillColor(sf::Color(230, 62, 68));
+    window.draw(mCrossH);
+    sf::RectangleShape mCrossV(sf::Vector2f(2.f, 6.f));
+    mCrossV.setPosition(lx + 7.f, midY - 3.f);
+    mCrossV.setFillColor(sf::Color(230, 62, 68));
+    window.draw(mCrossV);
+    drawText(window, font, "Amb (Moving)", lx + 22.f, ly, 12, sf::Color(205, 214, 230));
 }
 
 static void drawMapTooltip(sf::RenderWindow& window, const sf::Font& font, const AppState& app,
                            float mx, float my) {
-    if (app.hoveredNode == -1 && app.hoveredRoadA == -1) {
+    if (app.hoveredNode == -1) {
         return;
     }
     const System& sys = *app.sys;
@@ -621,10 +942,9 @@ static void drawMapTooltip(sf::RenderWindow& window, const sf::Font& font, const
     std::string lines[6];
     int count = 0;
 
-    if (app.hoveredNode != -1 && graph.isValidNode(app.hoveredNode)) {
+    if (graph.isValidNode(app.hoveredNode)) {
         lines[count++] = "Node " + nodeLabel(sys, app.hoveredNode) + " (click to select)";
 
-        // Hospitals at this node
         LinkedList<int> hIds;
         sys.getHospitalIds(hIds);
         for (ListNode<int>* cur = hIds.getHead(); cur != nullptr && count < 5; cur = cur->next) {
@@ -635,7 +955,6 @@ static void drawMapTooltip(sf::RenderWindow& window, const sf::Font& font, const
             }
         }
 
-        // Ambulances at this node
         LinkedList<int> aIds;
         sys.getAmbulanceIds(aIds);
         for (ListNode<int>* cur = aIds.getHead(); cur != nullptr && count < 5; cur = cur->next) {
@@ -645,23 +964,15 @@ static void drawMapTooltip(sf::RenderWindow& window, const sf::Font& font, const
             }
         }
 
-        // Active cases at this node
         LinkedList<int> cIds;
         sys.getActiveCaseIds(cIds);
         for (ListNode<int>* cur = cIds.getHead(); cur != nullptr && count < 6; cur = cur->next) {
             const Emergency* e = sys.findEmergency(cur->data);
             if (e != nullptr && e->location == app.hoveredNode) {
-                lines[count++] = "Case #" + intToText(e->id) + " " + e->patientName
+                lines[count++] = "Patient #" + intToText(e->id) + " " + e->patientName
                                  + " (S" + intToText(e->severity) + ", " + statusToString(e->status) + ")";
             }
         }
-    } else if (app.hoveredRoadA != -1 && app.hoveredRoadB != -1) {
-        int len = graph.getRoadLength(app.hoveredRoadA, app.hoveredRoadB);
-        bool open = graph.isRoadOpen(app.hoveredRoadA, app.hoveredRoadB);
-        lines[count++] = "Road " + intToText(app.hoveredRoadA) + " - " + intToText(app.hoveredRoadB)
-                         + " (length " + intToText(len) + ")";
-        lines[count++] = std::string("Status: ") + (open ? "Open" : "Closed") + "  |  Click to "
-                         + (open ? "close" : "reopen");
     }
 
     if (count == 0) {
@@ -678,8 +989,8 @@ static void drawMapTooltip(sf::RenderWindow& window, const sf::Font& font, const
     float boxH = 12.f + count * 17.f;
     float tx = mx + 14.f;
     float ty = my + 14.f;
-    if (tx + boxW > 842.f) tx = mx - boxW - 10.f;
-    if (ty + boxH > 638.f) ty = my - boxH - 10.f;
+    if (tx + boxW > 982.f) tx = mx - boxW - 10.f;
+    if (ty + boxH > 742.f) ty = my - boxH - 10.f;
     if (tx < 12.f) tx = 12.f;
     if (ty < 60.f) ty = 60.f;
 
@@ -716,10 +1027,10 @@ static void clampScroll(int& scroll, int total, int visible) {
 
 static void drawWaitingPanel(sf::RenderWindow& window, const sf::Font& font, AppState& app,
                              SidebarWidgets& sb, float mx, float my) {
-    const float x = 853.f;
+    const float x = 995.f;
     const float y = 58.f;
-    const float w = 417.f;
-    const float h = 176.f;
+    const float w = 435.f;
+    const float h = 210.f;
 
     LinkedList<int> ids;
     app.sys->getWaitingOrder(ids);
@@ -791,10 +1102,10 @@ static void drawWaitingPanel(sf::RenderWindow& window, const sf::Font& font, App
 
 static void drawInProgressPanel(sf::RenderWindow& window, const sf::Font& font, AppState& app,
                                 SidebarWidgets& sb, float mx, float my) {
-    const float x = 853.f;
-    const float y = 240.f;
-    const float w = 417.f;
-    const float h = 148.f;
+    const float x = 995.f;
+    const float y = 274.f;
+    const float w = 435.f;
+    const float h = 176.f;
 
     LinkedList<int> ids;
     collectInProgressIds(*app.sys, ids);
@@ -867,10 +1178,10 @@ static void drawInProgressPanel(sf::RenderWindow& window, const sf::Font& font, 
 
 static void drawSelectedPanel(sf::RenderWindow& window, const sf::Font& font, const AppState& app,
                               SidebarWidgets& sb) {
-    const float x = 853.f;
-    const float y = 394.f;
-    const float w = 417.f;
-    const float h = 86.f;
+    const float x = 995.f;
+    const float y = 456.f;
+    const float w = 435.f;
+    const float h = 92.f;
 
     const Emergency* sel = (app.selectedCaseId != NO_ID) ? app.sys->findEmergency(app.selectedCaseId) : nullptr;
     std::string title = sel != nullptr ? ("Selected Case: #" + intToText(sel->id)) : "Selected Case";
@@ -903,10 +1214,10 @@ static void drawSelectedPanel(sf::RenderWindow& window, const sf::Font& font, co
 static void drawResourcePanels(sf::RenderWindow& window, const sf::Font& font, AppState& app,
                                SidebarWidgets& sb, float mx, float my) {
     // Ambulances (left)
-    const float ax = 853.f;
-    const float ay = 486.f;
-    const float aw = 205.f;
-    const float ah = 180.f;
+    const float ax = 995.f;
+    const float ay = 554.f;
+    const float aw = 214.f;
+    const float ah = 228.f;
 
     LinkedList<int> aIds;
     app.sys->getAmbulanceIds(aIds);
@@ -961,10 +1272,10 @@ static void drawResourcePanels(sf::RenderWindow& window, const sf::Font& font, A
     }
 
     // Hospitals (right)
-    const float hx = 1064.f;
-    const float hy = 486.f;
-    const float hw = 206.f;
-    const float hh = 180.f;
+    const float hx = 1215.f;
+    const float hy = 554.f;
+    const float hw = 215.f;
+    const float hh = 228.f;
 
     LinkedList<int> hIds;
     app.sys->getHospitalIds(hIds);
@@ -1025,7 +1336,6 @@ enum DialogKind {
     DIALOG_NONE,
     DIALOG_ADD,
     DIALOG_EDIT,
-    DIALOG_ROAD,
     DIALOG_INFO,
     DIALOG_HISTORY,
     DIALOG_LOAD,
@@ -1067,8 +1377,8 @@ static void startDialog(Dialog& d, DialogKind kind, const std::string& title) {
     d.error = "";
     d.editCaseId = NO_ID;
     d.w = (kind == DIALOG_HISTORY) ? 660.f : 560.f;
-    d.x = (1280.f - d.w) / 2.f;
-    d.y = (kind == DIALOG_HISTORY) ? 85.f : 115.f;
+    d.x = (WINDOW_W - d.w) / 2.f;
+    d.y = (kind == DIALOG_HISTORY) ? 115.f : 155.f;
     for (int i = 0; i < MAX_FIELDS; i++) {
         d.fields[i].clear();
         d.fieldHints[i] = "";
@@ -1169,7 +1479,7 @@ static void openHistoryDialog(Dialog& d, AppState& app, const sf::Font& font) {
 
 static void drawDialog(sf::RenderWindow& window, const sf::Font& font, Dialog& d, AppState& app,
                        float mx, float my) {
-    sf::RectangleShape shade(sf::Vector2f(1280.f, 700.f));
+    sf::RectangleShape shade(sf::Vector2f(WINDOW_W, WINDOW_H));
     shade.setFillColor(sf::Color(0, 0, 0, 165));
     window.draw(shade);
 
@@ -1301,24 +1611,6 @@ static bool submitDialog(Dialog& d, int which, AppState& app, const sf::Font& fo
         }
         bool ok = app.sys->editWaitingCase(d.editCaseId, trimText(d.fields[0].getText()),
                                            trimText(d.fields[1].getText()), node, severity, message);
-        if (!ok) {
-            d.error = message;
-            return false;
-        }
-        app.dirty = true;
-        setStatus(app, STATUS_OK, message);
-        return true;
-    }
-
-    if (d.kind == DIALOG_ROAD) {
-        int a = 0;
-        int b = 0;
-        if (!parseWholeNumber(trimText(d.fields[0].getText()), a)
-            || !parseWholeNumber(trimText(d.fields[1].getText()), b)) {
-            d.error = "Both node numbers must be whole numbers.";
-            return false;
-        }
-        bool ok = (which == 0) ? app.sys->closeRoad(a, b, message) : app.sys->reopenRoad(a, b, message);
         if (!ok) {
             d.error = message;
             return false;
@@ -1469,23 +1761,6 @@ static void openAddDialog(Dialog& dialog, const AppState& app, const sf::Font& f
     finishDialog(dialog, font, "Add Case", BTN_SUCCESS, "", BTN_NEUTRAL, "Cancel");
 }
 
-static void openRoadDialog(Dialog& dialog, const AppState& app, const sf::Font& font, int nodeA, int nodeB) {
-    startDialog(dialog, DIALOG_ROAD, "Close or Reopen a Road");
-    std::string aText = (nodeA >= 0) ? intToText(nodeA) : "";
-    std::string bText = (nodeB >= 0) ? intToText(nodeB) : "";
-    addField(dialog, "First node", aText, "Node ID (e.g. 0)");
-    addField(dialog, "Second node", bText, "Connected node ID (e.g. 3)");
-    if (nodeA >= 0 && nodeB >= 0 && app.sys->getGraph().roadExists(nodeA, nodeB)) {
-        bool open = app.sys->getGraph().isRoadOpen(nodeA, nodeB);
-        finishDialog(dialog, font, "Close Road", open ? BTN_DANGER : BTN_NEUTRAL,
-                     "Reopen Road", open ? BTN_NEUTRAL : BTN_SUCCESS, "Cancel");
-        dialog.actionA.setEnabled(open);
-        dialog.actionB.setEnabled(!open);
-    } else {
-        finishDialog(dialog, font, "Close Road", BTN_DANGER, "Reopen Road", BTN_SUCCESS, "Cancel");
-    }
-}
-
 static void openEditDialogForSelected(Dialog& dialog, AppState& app, const sf::Font& font) {
     const Emergency* e = (app.selectedCaseId != NO_ID) ? app.sys->findEmergency(app.selectedCaseId) : nullptr;
     if (e == nullptr) {
@@ -1523,6 +1798,168 @@ static void searchFromBox(AppState& app, Dialog& dialog, const sf::Font& font, c
     openDetailsDialog(dialog, font, *app.sys, *e);
 }
 
+// ---------- Front Page ----------
+
+struct FrontButton {
+    float x, y, w, h;
+    std::string text;
+    bool primary;
+    bool hovered;
+
+    FrontButton() : x(0.f), y(0.f), w(0.f), h(0.f), primary(false), hovered(false) {}
+
+    void setup(const std::string& label, float bx, float by, float bw, float bh, bool isPrimary) {
+        text = label;
+        x = bx;
+        y = by;
+        w = bw;
+        h = bh;
+        primary = isPrimary;
+        hovered = false;
+    }
+
+    bool contains(float mx, float my) const {
+        return pointInRect(mx, my, x, y, w, h);
+    }
+
+    void updateHover(float mx, float my) {
+        hovered = contains(mx, my);
+    }
+
+    void draw(sf::RenderWindow& window, const sf::Font& font) const {
+        float radius = h * 0.5f;
+        sf::Color fill = primary
+                         ? (hovered ? sf::Color(48, 194, 128) : sf::Color(34, 168, 108))
+                         : (hovered ? sf::Color(48, 60, 86, 235) : sf::Color(28, 36, 54, 215));
+        sf::Color outline = primary
+                            ? sf::Color(115, 230, 175, 190)
+                            : (hovered ? sf::Color(125, 165, 225, 190) : sf::Color(80, 100, 138, 140));
+
+        // Soft drop shadow for primary CTA
+        if (primary) {
+            sf::RectangleShape shBody(sf::Vector2f(w - h, h));
+            shBody.setPosition(x + radius, y + 4.f);
+            shBody.setFillColor(sf::Color(0, 0, 0, 90));
+            window.draw(shBody);
+            sf::CircleShape shL(radius);
+            shL.setPosition(x, y + 4.f);
+            shL.setFillColor(sf::Color(0, 0, 0, 90));
+            window.draw(shL);
+            sf::CircleShape shR(radius);
+            shR.setPosition(x + w - h, y + 4.f);
+            shR.setFillColor(sf::Color(0, 0, 0, 90));
+            window.draw(shR);
+        }
+
+        // Pill shape (two end circles + center rectangle)
+        sf::CircleShape leftCap(radius);
+        leftCap.setPosition(x, y);
+        leftCap.setFillColor(fill);
+        leftCap.setOutlineThickness(1.f);
+        leftCap.setOutlineColor(outline);
+        window.draw(leftCap);
+
+        sf::CircleShape rightCap(radius);
+        rightCap.setPosition(x + w - h, y);
+        rightCap.setFillColor(fill);
+        rightCap.setOutlineThickness(1.f);
+        rightCap.setOutlineColor(outline);
+        window.draw(rightCap);
+
+        sf::RectangleShape mid(sf::Vector2f(w - h, h));
+        mid.setPosition(x + radius, y);
+        mid.setFillColor(fill);
+        window.draw(mid);
+
+        // Clean top/bottom outline on center rect
+        sf::RectangleShape topLine(sf::Vector2f(w - h, 1.f));
+        topLine.setPosition(x + radius, y);
+        topLine.setFillColor(outline);
+        window.draw(topLine);
+        sf::RectangleShape botLine(sf::Vector2f(w - h, 1.f));
+        botLine.setPosition(x + radius, y + h - 1.f);
+        botLine.setFillColor(outline);
+        window.draw(botLine);
+
+        unsigned fontSize = primary ? 17 : 14;
+        sf::Color textCol = primary ? sf::Color::White : sf::Color(222, 230, 245);
+        drawCentered(window, font, text, x + w * 0.5f, y + h * 0.5f - 1.f, fontSize, textCol);
+    }
+};
+
+static void drawFrontPage(sf::RenderWindow& window, const sf::Font& font, const AppState& app,
+                          bool hasFrontImage, const sf::Sprite& frontSprite,
+                          const FrontButton& startBtn, const FrontButton& demoBtn, const FrontButton& exitBtn) {
+    window.clear(sf::Color(12, 16, 26));
+
+    if (hasFrontImage) {
+        window.draw(frontSprite);
+        // Dark gradient overlay on the left so the menu and text remain crisp while the ambulance shines on the right
+        sf::Vertex overlay[4];
+        overlay[0] = sf::Vertex(sf::Vector2f(0.f, 0.f), sf::Color(10, 14, 24, 245));
+        overlay[1] = sf::Vertex(sf::Vector2f(WINDOW_W, 0.f), sf::Color(10, 14, 24, 65));
+        overlay[2] = sf::Vertex(sf::Vector2f(WINDOW_W, WINDOW_H), sf::Color(10, 14, 24, 145));
+        overlay[3] = sf::Vertex(sf::Vector2f(0.f, WINDOW_H), sf::Color(10, 14, 24, 250));
+        window.draw(overlay, 4, sf::Quads);
+    }
+
+    // Left glass card centered vertically
+    const float cardX = 72.f;
+    const float cardY = 130.f;
+    const float cardW = 480.f;
+    const float cardH = 560.f;
+
+    sf::RectangleShape card(sf::Vector2f(cardW, cardH));
+    card.setPosition(cardX, cardY);
+    card.setFillColor(sf::Color(16, 21, 33, 224));
+    card.setOutlineThickness(1.f);
+    card.setOutlineColor(sf::Color(75, 130, 205, 140));
+    window.draw(card);
+
+    sf::RectangleShape accent(sf::Vector2f(5.f, 76.f));
+    accent.setPosition(cardX + 34.f, cardY + 40.f);
+    accent.setFillColor(sf::Color(65, 185, 250));
+    window.draw(accent);
+
+    drawText(window, font, "PulsePath", cardX + 52.f, cardY + 34.f, 46, sf::Color::White);
+    drawText(window, font, "Emergency Ambulance Dispatch System", cardX + 54.f, cardY + 90.f, 17,
+             sf::Color(135, 200, 250));
+
+    sf::RectangleShape divider(sf::Vector2f(cardW - 68.f, 1.f));
+    divider.setPosition(cardX + 34.f, cardY + 136.f);
+    divider.setFillColor(sf::Color(58, 74, 102));
+    window.draw(divider);
+
+    drawText(window, font, "Real-time triage & shortest-path hospital routing", cardX + 34.f, cardY + 156.f, 15,
+             sf::Color(225, 232, 245));
+    drawText(window, font, "- Priority Queue (Binary Heap) emergency triage", cardX + 34.f, cardY + 194.f, 13,
+             sf::Color(168, 184, 210));
+    drawText(window, font, "- Weighted Graph & Dijkstra shortest-path dispatch", cardX + 34.f, cardY + 218.f, 13,
+             sf::Color(168, 184, 210));
+    drawText(window, font, "- Hash Table active records & AVL Tree history", cardX + 34.f, cardY + 242.f, 13,
+             sf::Color(168, 184, 210));
+
+    // Loaded dataset summary pill
+    std::string summary = "Ready (" + app.folder + "):  "
+                          + intToText(app.sys->getGraph().getNodeCount()) + " Nodes   |   "
+                          + intToText(app.sys->getAmbulanceCount()) + " Ambulances   |   "
+                          + intToText(app.sys->getHospitalCount()) + " Hospitals";
+    sf::RectangleShape badge(sf::Vector2f(cardW - 68.f, 32.f));
+    badge.setPosition(cardX + 34.f, cardY + 286.f);
+    badge.setFillColor(sf::Color(24, 32, 48));
+    badge.setOutlineThickness(1.f);
+    badge.setOutlineColor(sf::Color(64, 92, 135, 160));
+    window.draw(badge);
+    drawCentered(window, font, summary, cardX + cardW * 0.5f, cardY + 301.f, 12, sf::Color(160, 220, 245));
+
+    startBtn.draw(window, font);
+    demoBtn.draw(window, font);
+    exitBtn.draw(window, font);
+
+    drawText(window, font, "Press Enter to Start   |   Esc to Exit", cardX + 34.f, cardY + 516.f, 12,
+             sf::Color(145, 160, 185));
+}
+
 // ---------- Main ----------
 
 int main(int argc, char* argv[]) {
@@ -1548,41 +1985,64 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    sf::RenderWindow window(sf::VideoMode(1280, 700), "PulsePath - Emergency Dispatch",
+    sf::Texture frontTexture;
+    sf::Sprite frontSprite;
+    bool hasFrontImage = frontTexture.loadFromFile("assets/front_ambulance.jpg");
+    if (hasFrontImage) {
+        frontTexture.setSmooth(true);
+        frontSprite.setTexture(frontTexture);
+        sf::Vector2u texSize = frontTexture.getSize();
+        float sx = WINDOW_W / static_cast<float>(texSize.x);
+        float sy = WINDOW_H / static_cast<float>(texSize.y);
+        float coverScale = (sx > sy) ? sx : sy;
+        frontSprite.setScale(coverScale, coverScale);
+        float drawW = static_cast<float>(texSize.x) * coverScale;
+        float drawH = static_cast<float>(texSize.y) * coverScale;
+        frontSprite.setPosition((WINDOW_W - drawW) * 0.5f + 110.f, (WINDOW_H - drawH) * 0.5f);
+    }
+
+    sf::RenderWindow window(sf::VideoMode(static_cast<unsigned>(WINDOW_W), static_cast<unsigned>(WINDOW_H)),
+                            "PulsePath - Emergency Dispatch",
                             sf::Style::Titlebar | sf::Style::Close);
     window.setFramerateLimit(60);
 
+    // Modern pill-style front page buttons
+    FrontButton frontStartBtn, frontDemoBtn, frontExitBtn;
+    frontStartBtn.setup("Start Dispatch", 106.f, 480.f, 412.f, 50.f, true);
+    frontDemoBtn.setup("Demo Data", 106.f, 546.f, 200.f, 42.f, false);
+    frontExitBtn.setup("Exit", 318.f, 546.f, 200.f, 42.f, false);
+
     // Top toolbar buttons
-    Button addBtn, dispatchBtn, roadsBtn, historyBtn, saveBtn, loadBtn, searchBtn, clearBtn, hideRouteBtn;
+    Button addBtn, dispatchBtn, menuBtn, historyBtn, saveBtn, loadBtn, searchBtn, clearBtn, hideRouteBtn;
     addBtn.setup("+ Add Case", font, 132.f, 8.f, 96.f, 36.f, BTN_SUCCESS, 14);
     dispatchBtn.setup("Dispatch Next", font, 234.f, 8.f, 112.f, 36.f, BTN_PRIMARY, 14);
-    roadsBtn.setup("Roads", font, 352.f, 8.f, 74.f, 36.f, BTN_NEUTRAL, 14);
-    historyBtn.setup("History", font, 432.f, 8.f, 78.f, 36.f, BTN_NEUTRAL, 14);
-    saveBtn.setup("Save", font, 516.f, 8.f, 68.f, 36.f, BTN_NEUTRAL, 14);
-    loadBtn.setup("Load", font, 590.f, 8.f, 68.f, 36.f, BTN_NEUTRAL, 14);
+    menuBtn.setup("Menu", font, 352.f, 8.f, 70.f, 36.f, BTN_NEUTRAL, 14);
+    historyBtn.setup("History", font, 428.f, 8.f, 78.f, 36.f, BTN_NEUTRAL, 14);
+    saveBtn.setup("Save", font, 512.f, 8.f, 68.f, 36.f, BTN_NEUTRAL, 14);
+    loadBtn.setup("Load", font, 586.f, 8.f, 68.f, 36.f, BTN_NEUTRAL, 14);
 
     InputBox caseIdBox;
-    caseIdBox.setup(font, 1028.f, 8.f, 110.f, 36.f, 9, "Case ID");
-    searchBtn.setup("Search", font, 1144.f, 8.f, 74.f, 36.f, BTN_PRIMARY, 14);
-    clearBtn.setup("Clear", font, 1222.f, 8.f, 48.f, 36.f, BTN_NEUTRAL, 13);
-    hideRouteBtn.setup("Hide Route", font, 742.f, 66.f, 88.f, 24.f, BTN_NEUTRAL, 12);
+    caseIdBox.setup(font, 1188.f, 8.f, 110.f, 36.f, 9, "Case ID");
+    searchBtn.setup("Search", font, 1304.f, 8.f, 74.f, 36.f, BTN_PRIMARY, 14);
+    clearBtn.setup("Clear", font, 1382.f, 8.f, 48.f, 36.f, BTN_NEUTRAL, 13);
+    hideRouteBtn.setup("Hide Route", font, 882.f, 66.f, 88.f, 24.f, BTN_NEUTRAL, 12);
 
     // Sidebar scroll & selected-case action buttons
     SidebarWidgets sb;
-    sb.waitUp.setup("^", font, 1214.f, 62.f, 22.f, 20.f, BTN_NEUTRAL, 12);
-    sb.waitDown.setup("v", font, 1240.f, 62.f, 22.f, 20.f, BTN_NEUTRAL, 12);
-    sb.progUp.setup("^", font, 1214.f, 244.f, 22.f, 20.f, BTN_NEUTRAL, 12);
-    sb.progDown.setup("v", font, 1240.f, 244.f, 22.f, 20.f, BTN_NEUTRAL, 12);
-    sb.ambUp.setup("^", font, 1004.f, 490.f, 22.f, 20.f, BTN_NEUTRAL, 12);
-    sb.ambDown.setup("v", font, 1030.f, 490.f, 22.f, 20.f, BTN_NEUTRAL, 12);
-    sb.hospUp.setup("^", font, 1216.f, 490.f, 22.f, 20.f, BTN_NEUTRAL, 12);
-    sb.hospDown.setup("v", font, 1242.f, 490.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.waitUp.setup("^", font, 1374.f, 62.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.waitDown.setup("v", font, 1400.f, 62.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.progUp.setup("^", font, 1374.f, 278.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.progDown.setup("v", font, 1400.f, 278.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.ambUp.setup("^", font, 1154.f, 558.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.ambDown.setup("v", font, 1180.f, 558.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.hospUp.setup("^", font, 1374.f, 558.f, 22.f, 20.f, BTN_NEUTRAL, 12);
+    sb.hospDown.setup("v", font, 1400.f, 558.f, 22.f, 20.f, BTN_NEUTRAL, 12);
 
-    sb.selDetails.setup("Details", font, 865.f, 444.f, 86.f, 28.f, BTN_NEUTRAL, 13);
-    sb.selEdit.setup("Edit", font, 959.f, 444.f, 82.f, 28.f, BTN_PRIMARY, 13);
-    sb.selCancel.setup("Cancel Case", font, 1049.f, 444.f, 104.f, 28.f, BTN_DANGER, 13);
-    sb.selDeliver.setup("Mark Delivered", font, 959.f, 444.f, 136.f, 28.f, BTN_SUCCESS, 13);
-    sb.selDischarge.setup("Discharge Patient", font, 959.f, 444.f, 152.f, 28.f, BTN_PRIMARY, 13);
+    sb.selDetails.setup("Details", font, 1007.f, 508.f, 86.f, 28.f, BTN_NEUTRAL, 13);
+    sb.selEdit.setup("Edit", font, 1101.f, 508.f, 82.f, 28.f, BTN_PRIMARY, 13);
+    sb.selCancel.setup("Cancel Case", font, 1191.f, 508.f, 104.f, 28.f, BTN_DANGER, 13);
+    sb.selDeliver.setup("Mark Delivered", font, 1101.f, 508.f, 136.f, 28.f, BTN_SUCCESS, 13);
+    sb.selDischarge.setup("Discharge Patient", font, 1101.f, 508.f, 152.f, 28.f, BTN_PRIMARY, 13);
 
     Dialog dialog;
 
@@ -1592,13 +2052,48 @@ int main(int argc, char* argv[]) {
         sf::Event event;
         while (window.pollEvent(event)) {
             if (event.type == sf::Event::Closed) {
-                if (app.dirty && dialog.kind != DIALOG_EXIT_CONFIRM) {
+                if (app.screen == SCREEN_DISPATCH && app.dirty && dialog.kind != DIALOG_EXIT_CONFIRM) {
                     startDialog(dialog, DIALOG_EXIT_CONFIRM, "Unsaved Changes");
                     addLine(dialog, "You have unsaved changes in the current dispatch session.");
                     addLine(dialog, "Would you like to save before exiting?");
                     finishDialog(dialog, font, "Save & Exit", BTN_SUCCESS, "Discard & Exit", BTN_DANGER, "Cancel");
                 } else {
                     window.close();
+                }
+                continue;
+            }
+
+            if (app.screen == SCREEN_FRONT) {
+                if (event.type == sf::Event::KeyPressed) {
+                    if (event.key.code == sf::Keyboard::Return || event.key.code == sf::Keyboard::Space) {
+                        app.screen = SCREEN_DISPATCH;
+                    } else if (event.key.code == sf::Keyboard::Escape) {
+                        window.close();
+                    }
+                } else if (event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left) {
+                    float mx = static_cast<float>(event.mouseButton.x);
+                    float my = static_cast<float>(event.mouseButton.y);
+                    if (frontStartBtn.contains(mx, my)) {
+                        app.screen = SCREEN_DISPATCH;
+                    } else if (frontDemoBtn.contains(mx, my)) {
+                        std::string demoMsg;
+                        System* demoSys = loadSystem("data_demo", demoMsg);
+                        if (demoSys != nullptr) {
+                            delete app.sys;
+                            app.sys = demoSys;
+                            app.folder = "data_demo";
+                            app.hasRoute = false;
+                            app.dirty = false;
+                            app.selectedNode = -1;
+                            selectCase(app, caseIdBox, NO_ID);
+                            setStatus(app, STATUS_OK, demoMsg);
+                            app.screen = SCREEN_DISPATCH;
+                        } else {
+                            setStatus(app, STATUS_ERR, "Demo load failed: " + demoMsg);
+                        }
+                    } else if (frontExitBtn.contains(mx, my)) {
+                        window.close();
+                    }
                 }
                 continue;
             }
@@ -1630,13 +2125,13 @@ int main(int argc, char* argv[]) {
                 float mx = static_cast<float>(event.mouseWheelScroll.x);
                 float my = static_cast<float>(event.mouseWheelScroll.y);
                 int step = (event.mouseWheelScroll.delta > 0) ? -1 : 1;
-                if (pointInRect(mx, my, 853.f, 58.f, 417.f, 176.f)) {
+                if (pointInRect(mx, my, 995.f, 58.f, 435.f, 210.f)) {
                     app.waitingScroll += step;
-                } else if (pointInRect(mx, my, 853.f, 240.f, 417.f, 148.f)) {
+                } else if (pointInRect(mx, my, 995.f, 274.f, 435.f, 176.f)) {
                     app.progressScroll += step;
-                } else if (pointInRect(mx, my, 853.f, 486.f, 205.f, 180.f)) {
+                } else if (pointInRect(mx, my, 995.f, 554.f, 214.f, 228.f)) {
                     app.ambulanceScroll += step;
-                } else if (pointInRect(mx, my, 1064.f, 486.f, 206.f, 180.f)) {
+                } else if (pointInRect(mx, my, 1215.f, 554.f, 215.f, 228.f)) {
                     app.hospitalScroll += step;
                 }
                 continue;
@@ -1655,14 +2150,15 @@ int main(int argc, char* argv[]) {
                     if (app.sys->dispatchNext(info, message)) {
                         app.route = info;
                         app.hasRoute = true;
+                        app.animClock.restart();
                         app.dirty = true;
                         selectCase(app, caseIdBox, info.caseId);
                         setStatus(app, STATUS_OK, message);
                     } else {
                         setStatus(app, STATUS_WARN, "Not dispatched: " + message);
                     }
-                } else if (roadsBtn.contains(mx, my)) {
-                    openRoadDialog(dialog, app, font, -1, -1);
+                } else if (menuBtn.contains(mx, my)) {
+                    app.screen = SCREEN_FRONT;
                 } else if (historyBtn.contains(mx, my)) {
                     app.historyPage = 0;
                     openHistoryDialog(dialog, app, font);
@@ -1805,8 +2301,8 @@ int main(int argc, char* argv[]) {
                                 }
                             }
                         }
-                        // Map clicks (node selection or road toggle)
-                        if (!handled && pointInRect(mx, my, 10.f, 94.f, 835.f, 548.f)) {
+                        // Map clicks (node selection)
+                        if (!handled && pointInRect(mx, my, 10.f, 94.f, 975.f, 650.f)) {
                             updateMapHover(app, mapT, mx, my);
                             if (app.hoveredNode != -1) {
                                 app.selectedNode = app.hoveredNode;
@@ -1822,8 +2318,6 @@ int main(int argc, char* argv[]) {
                                 }
                                 setStatus(app, STATUS_INFO, "Selected node " + nodeLabel(*app.sys, app.selectedNode)
                                           + ". Click '+ Add Case' to prefill this location.");
-                            } else if (app.hoveredRoadA != -1 && app.hoveredRoadB != -1) {
-                                openRoadDialog(dialog, app, font, app.hoveredRoadA, app.hoveredRoadB);
                             } else {
                                 app.selectedNode = -1;
                             }
@@ -1833,18 +2327,26 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // Dynamic button states & hover updates
-        dispatchBtn.setEnabled(app.sys->getWaitingCount() > 0);
-        saveBtn.setStyle(app.dirty ? BTN_WARNING : BTN_NEUTRAL);
-
         sf::Vector2i mouse = sf::Mouse::getPosition(window);
         float mx = static_cast<float>(mouse.x);
         float my = static_cast<float>(mouse.y);
 
+        if (app.screen == SCREEN_FRONT) {
+            frontStartBtn.updateHover(mx, my);
+            frontDemoBtn.updateHover(mx, my);
+            frontExitBtn.updateHover(mx, my);
+            drawFrontPage(window, font, app, hasFrontImage, frontSprite,
+                          frontStartBtn, frontDemoBtn, frontExitBtn);
+            window.display();
+            continue;
+        }
+
+        // Dynamic button states & hover updates
+        dispatchBtn.setEnabled(app.sys->getWaitingCount() > 0);
+        saveBtn.setStyle(app.dirty ? BTN_WARNING : BTN_NEUTRAL);
+
         if (dialog.kind != DIALOG_NONE) {
             app.hoveredNode = -1;
-            app.hoveredRoadA = -1;
-            app.hoveredRoadB = -1;
             dialog.cancelButton.updateHover(mx, my);
             if (dialog.hasA) dialog.actionA.updateHover(mx, my);
             if (dialog.hasB) dialog.actionB.updateHover(mx, my);
@@ -1852,7 +2354,7 @@ int main(int argc, char* argv[]) {
             updateMapHover(app, mapT, mx, my);
             addBtn.updateHover(mx, my);
             dispatchBtn.updateHover(mx, my);
-            roadsBtn.updateHover(mx, my);
+            menuBtn.updateHover(mx, my);
             historyBtn.updateHover(mx, my);
             saveBtn.updateHover(mx, my);
             loadBtn.updateHover(mx, my);
@@ -1880,10 +2382,10 @@ int main(int argc, char* argv[]) {
         window.clear(sf::Color(15, 18, 26));
 
         // Top toolbar background
-        sf::RectangleShape topBar(sf::Vector2f(1280.f, 52.f));
+        sf::RectangleShape topBar(sf::Vector2f(WINDOW_W, 52.f));
         topBar.setFillColor(sf::Color(24, 29, 40));
         window.draw(topBar);
-        sf::RectangleShape topLine(sf::Vector2f(1280.f, 1.f));
+        sf::RectangleShape topLine(sf::Vector2f(WINDOW_W, 1.f));
         topLine.setPosition(0.f, 51.f);
         topLine.setFillColor(sf::Color(58, 70, 92));
         window.draw(topLine);
@@ -1898,7 +2400,7 @@ int main(int argc, char* argv[]) {
 
         addBtn.draw(window);
         dispatchBtn.draw(window);
-        roadsBtn.draw(window);
+        menuBtn.draw(window);
         historyBtn.draw(window);
         saveBtn.draw(window);
         loadBtn.draw(window);
@@ -1914,12 +2416,12 @@ int main(int argc, char* argv[]) {
         std::string statsText = "Wait: " + intToText(app.sys->getWaitingCount())
                                 + "   Active: " + intToText(app.sys->getActiveCount())
                                 + "   Free Amb: " + intToText(freeAmb) + "/" + intToText(aIds.size());
-        drawText(window, font, statsText, 676.f, 17.f, 13, sf::Color(180, 195, 220));
+        drawText(window, font, statsText, 690.f, 17.f, 13, sf::Color(180, 195, 220));
         if (app.dirty) {
-            drawText(window, font, "* Unsaved", 900.f, 17.f, 12, sf::Color(245, 185, 80));
+            drawText(window, font, "* Unsaved", 930.f, 17.f, 12, sf::Color(245, 185, 80));
         }
 
-        drawText(window, font, "ID:", 1002.f, 16.f, 14, sf::Color(190, 200, 220));
+        drawText(window, font, "ID:", 1162.f, 16.f, 14, sf::Color(190, 200, 220));
         caseIdBox.draw(window);
         searchBtn.draw(window);
         clearBtn.draw(window);
@@ -1931,15 +2433,15 @@ int main(int argc, char* argv[]) {
         drawResourcePanels(window, font, app, sb, mx, my);
 
         // Status bar
-        sf::RectangleShape statusBar(sf::Vector2f(1260.f, 24.f));
-        statusBar.setPosition(10.f, 672.f);
+        sf::RectangleShape statusBar(sf::Vector2f(WINDOW_W - 20.f, 24.f));
+        statusBar.setPosition(10.f, 790.f);
         statusBar.setFillColor(sf::Color(26, 31, 43));
         statusBar.setOutlineThickness(1.f);
         statusBar.setOutlineColor(sf::Color(55, 66, 86));
         window.draw(statusBar);
 
         sf::CircleShape dot(4.5f);
-        dot.setPosition(18.f, 679.5f);
+        dot.setPosition(18.f, 797.5f);
         sf::Color statusColor(220, 226, 238);
         if (app.statusKind == STATUS_OK) {
             dot.setFillColor(sf::Color(70, 205, 120));
@@ -1954,7 +2456,7 @@ int main(int argc, char* argv[]) {
             dot.setFillColor(sf::Color(100, 175, 245));
         }
         window.draw(dot);
-        drawText(window, font, fitText(app.status, 145), 32.f, 675.f, 13, statusColor);
+        drawText(window, font, fitText(app.status, 165), 32.f, 793.f, 13, statusColor);
 
         if (dialog.kind != DIALOG_NONE) {
             drawDialog(window, font, dialog, app, mx, my);

@@ -192,18 +192,10 @@ static bool readCityMap(Graph& graph, LineReader& reader, const std::string& pat
         int a = 0;
         int b = 0;
         int length = 0;
-        bool startClosed = false;
-        bool formatOk = (wordCount == 3 || wordCount == 4)
+        bool formatOk = wordCount == 3
                         && parseInt(words[0], a) && parseInt(words[1], b) && parseInt(words[2], length);
-        if (formatOk && wordCount == 4) {
-            if (words[3] == "closed") {
-                startClosed = true;
-            } else if (words[3] != "open") {
-                formatOk = false;
-            }
-        }
         if (!formatOk) {
-            message = errorAt(path, lineNo, "a road line must be: nodeA nodeB length [open or closed].");
+            message = errorAt(path, lineNo, "a road line must be: nodeA nodeB length.");
             return false;
         }
         if (!graph.isValidNode(a) || !graph.isValidNode(b)) {
@@ -224,9 +216,6 @@ static bool readCityMap(Graph& graph, LineReader& reader, const std::string& pat
             return false;
         }
         graph.addRoad(a, b, length);
-        if (startClosed) {
-            graph.closeRoad(a, b);
-        }
     }
 
     if (!checkNoExtraData(reader, path, message)) {
@@ -438,8 +427,7 @@ bool saveCityMap(const System& sys, const std::string& path, std::string& messag
     for (int a = 0; a < nodeCount; a++) {
         for (int b = a + 1; b < nodeCount; b++) {
             if (graph.roadExists(a, b)) {
-                file << a << " " << b << " " << graph.getRoadLength(a, b)
-                     << (graph.isRoadOpen(a, b) ? " open" : " closed") << "\n";
+                file << a << " " << b << " " << graph.getRoadLength(a, b) << "\n";
             }
         }
     }

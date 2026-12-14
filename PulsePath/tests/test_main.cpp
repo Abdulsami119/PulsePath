@@ -161,46 +161,35 @@ void test3NoFreeBed() {
 }
 
 void test4AmbulanceUnreachable() {
-    std::cout << "--- 4. Ambulance unreachable (closed roads) ---" << std::endl;
+    std::cout << "--- 4. Ambulance unreachable (disconnected node) ---" << std::endl;
     System sys;
-    setupSystem(sys, 5, 5, 5);
-    addCase(sys, 1, 2, 3);
-    Graph& graph = sys.getGraph();
-    // These closures cut off nodes 0, 4 and 7, where the ambulances are
-    graph.closeRoad(0, 3);
-    graph.closeRoad(0, 1);
-    graph.closeRoad(3, 4);
-    graph.closeRoad(4, 5);
-    graph.closeRoad(6, 7);
+    sys.getGraph().reset(4);
+    sys.getGraph().addRoad(0, 1, 5);
+    sys.addAmbulance(1, 2);
+    sys.addHospital(1, 1, 5, 5);
+    addCase(sys, 1, 0, 3);
     DispatchInfo info;
     std::string message;
     check(!sys.dispatchNext(info, message) && contains(message, "No free ambulance can reach")
-          && isStillWaiting(sys, 1) && ambulancesAllFree(sys) && totalFreeBeds(sys) == 15,
+          && isStillWaiting(sys, 1) && sys.findAmbulance(1)->isFree
+          && sys.findHospital(1)->availableBeds == 5,
           "refused: free ambulances exist but none can reach the patient, nothing changed");
-    graph.openRoad(6, 7);
-    check(sys.dispatchNext(info, message) && info.ambulanceId == 3 && info.ambulanceDistance == 11,
-          "after reopening road 6-7, ambulance 3 can reach the patient");
 }
 
 void test5HospitalUnreachable() {
-    std::cout << "--- 5. Hospital unreachable (closed roads) ---" << std::endl;
+    std::cout << "--- 5. Hospital unreachable (disconnected node) ---" << std::endl;
     System sys;
-    setupSystem(sys, 5, 5, 5);
-    addCase(sys, 1, 2, 3);
-    Graph& graph = sys.getGraph();
-    // These closures cut off nodes 1, 5, 6 and 7, where the hospitals are
-    graph.closeRoad(1, 3);
-    graph.closeRoad(0, 1);
-    graph.closeRoad(3, 5);
-    graph.closeRoad(4, 5);
+    sys.getGraph().reset(4);
+    sys.getGraph().addRoad(0, 1, 5);
+    sys.addAmbulance(1, 1);
+    sys.addHospital(1, 2, 5, 5);
+    addCase(sys, 1, 0, 3);
     DispatchInfo info;
     std::string message;
     check(!sys.dispatchNext(info, message) && contains(message, "No hospital with a free bed can be reached")
-          && isStillWaiting(sys, 1) && ambulancesAllFree(sys) && totalFreeBeds(sys) == 15,
+          && isStillWaiting(sys, 1) && sys.findAmbulance(1)->isFree
+          && sys.findHospital(1)->availableBeds == 5,
           "refused: hospitals have beds but none can be reached, nothing changed");
-    graph.openRoad(3, 5);
-    check(sys.dispatchNext(info, message) && info.hospitalId == 12 && info.hospitalDistance == 6,
-          "after reopening road 3-5, hospital 12 is reachable and chosen");
 }
 
 void test6EqualDistances() {
@@ -355,40 +344,6 @@ void test13CancelWaitingCase() {
           && sys.findEmergency(3)->status == DISPATCHED, "a Dispatched case can no longer be cancelled");
 }
 
-void test14RoadsChangeRoutes() {
-    std::cout << "--- 14. Closing and reopening roads changes later routes ---" << std::endl;
-    System sys;
-    setupSystem(sys, 5, 5, 5);
-    std::string message;
-    int distance = 0;
-    std::string route = routeFromNode2To0(sys, distance);
-    check(distance == 7 && route == "2 3 0", "all roads open: node 2 to node 0 is 7 long, via 2 3 0");
-
-    sys.closeRoad(0, 3, message);
-    route = routeFromNode2To0(sys, distance);
-    check(distance == 8 && route == "2 3 1 0", "road 0-3 closed: the route changes to 2 3 1 0, length 8");
-
-    sys.reopenRoad(0, 3, message);
-    route = routeFromNode2To0(sys, distance);
-    check(distance == 7 && route == "2 3 0", "road 0-3 reopened: back to 2 3 0, length 7");
-
-    System closedSystem;
-    setupSystem(closedSystem, 5, 5, 5);
-    closedSystem.closeRoad(0, 3, message);
-    addCase(closedSystem, 901, 2, 3);
-    addCase(closedSystem, 902, 2, 3);
-    DispatchInfo first;
-    DispatchInfo second;
-    bool ok1 = closedSystem.dispatchNext(first, message);
-    bool ok2 = closedSystem.dispatchNext(second, message);
-    check(ok1 && first.ambulanceId == 12 && first.ambulanceDistance == 7
-          && listToString(first.routeToPatient) == "4 3 2" && ok2 && second.ambulanceId == 1
-          && second.ambulanceDistance == 8 && listToString(second.routeToPatient) == "0 1 3 2",
-          "with road 0-3 closed, dispatch picks ambulance 12, then ambulance 1 on the detour 0 1 3 2");
-}
-
-// ---------- The complete workflow ----------
-
 void test15FullWorkflow() {
     std::cout << "--- 15. Complete workflow: add, dispatch, deliver, discharge ---" << std::endl;
     System sys;
@@ -433,7 +388,6 @@ int main() {
     test11DischargeNeverDispatched();
     test12EditKeepsHeapOrder();
     test13CancelWaitingCase();
-    test14RoadsChangeRoutes();
     test15FullWorkflow();
 
     std::remove(TMP_FILE.c_str());

@@ -86,10 +86,6 @@ public:
     // Delivered -> Discharged. Frees the bed and moves the case into the history tree.
     bool dischargePatient(int id, std::string& message);
 
-    // Roads. On failure nothing is changed and message says why.
-    bool closeRoad(int a, int b, std::string& message);
-    bool reopenRoad(int a, int b, std::string& message);
-
     // Looks in active cases first, then in the discharged history
     const Emergency* findEmergency(int id) const;
 

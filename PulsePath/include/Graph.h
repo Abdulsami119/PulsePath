@@ -7,9 +7,8 @@
 struct Road {
     int to;
     int length;
-    bool isOpen;
 
-    Road(int destination, int roadLength) : to(destination), length(roadLength), isOpen(true) {}
+    Road(int destination, int roadLength) : to(destination), length(roadLength) {}
 };
 
 struct MapNode {
@@ -76,18 +75,13 @@ public:
     bool addRoad(int a, int b, int length);
 
     bool roadExists(int a, int b) const;
-    bool isRoadOpen(int a, int b) const;
     int getRoadLength(int a, int b) const;   // -1 if there is no such road
 
-    // Both return false if the road is missing or already in that state
-    bool closeRoad(int a, int b);
-    bool openRoad(int a, int b);
-
-    // Dijkstra from one source node, using a binary heap. Closed roads are skipped.
+    // Dijkstra from one source node, using a binary heap.
     void findShortestPaths(int source, ShortestPaths& result) const;
 
     int getNodeCount() const;
-    int countRoads() const;                  // two-way roads, open or closed
+    int countRoads() const;                  // two-way roads
 
     // For walking over the map. The node number must be valid.
     const MapNode& getNodeInfo(int node) const;

@@ -72,9 +72,9 @@ writing a copy constructor. This is also why loading builds a new `System` and s
 An array of adjacency lists. `adjacency[i]` is a linked list of the roads leaving node i.
 A road between a and b is stored twice, once in each list, with the same length.
 
-**16. How do closed roads work?**
-Each road has an `isOpen` flag. Closing sets it to false on both copies. The road keeps
-its length so it can be reopened. Dijkstra skips closed roads.
+**16. Are roads directed or undirected?**
+Undirected (two-way) with equal length in both directions. Every `addRoad(a, b, length)` inserts
+an entry in both `adjacency[a]` and `adjacency[b]`.
 
 **17. How does Dijkstra work in your project?**
 Distance of the source is 0 and everything else is unknown. I repeatedly take the closest
@@ -122,7 +122,7 @@ to put it back.
 
 **26. What if the top case cannot be dispatched but a lower one could?**
 Nothing is dispatched. This follows the specified workflow, and a test shows it. The
-dispatcher must fix the problem, for example reopen a road.
+dispatcher must wait for a free ambulance or a free hospital bed (or reachable node).
 
 **27. Why does the bed stay reserved after "Delivered"?**
 The patient is in the hospital and still uses the bed. It is freed at discharge.
@@ -133,9 +133,10 @@ It is physically there, so the next dispatch must measure its distance from the 
 **29. Why does a failed operation never leave partial changes?**
 Every function checks all conditions first and changes data only when all pass.
 
-**30. What happens to a Dispatched case if a road on its route is closed later?**
-Nothing. There is no clock or moving ambulance, so its stored route is not recalculated.
-It only affects later dispatches.
+**30. How are ambulances, hospitals, and patients shown on the GUI map?**
+Hospitals and active patients are drawn as static icons at their respective nodes. Free
+ambulances sit statically at their nodes, while a dispatched ambulance animates smoothly along
+the shortest route (`routeToPatient` then `routeToHospital`) until marked delivered.
 
 **31. How do you stop invalid status changes?**
 `markDelivered` accepts only Dispatched cases and `dischargePatient` accepts only
@@ -156,13 +157,14 @@ Without them a reloaded system would reuse numbers, which would break the "earli
 arrival first" rule.
 
 **35. How did you test it?**
-Eleven test programs with 357 checks. Distances were calculated by hand from small maps.
-`test_main.cpp` has the 14 required edge cases. Refusals are always checked for the
-message and for "nothing changed".
+Eleven test programs with 315 checks. Distances were calculated by hand from small maps.
+`test_main.cpp` covers the core edge cases and full workflow. Refusals are always checked
+for the message and for "nothing changed".
 
 **36. How is the GUI connected to the engine?**
 Buttons call the same `System` functions as the console and show the same messages. The
-GUI contains no rules. After a dispatch it draws the `DispatchInfo` it received.
+GUI contains no business rules. After a dispatch it draws and animates the `DispatchInfo`
+it received.
 
 **37. Which standard library parts did you use?**
 `string`, `iostream`, `fstream`, `sstream`, `cstdio` and `cmath`. No `vector`, `list`,
@@ -172,5 +174,5 @@ GUI contains no rules. After a dispatch it draws the `DispatchInfo` it received.
 
 **38. What would you improve?**
 Store each waiting case's heap index so edit and cancel are O(log n). Support one-way
-roads (Dijkstra per ambulance). Add a clock and moving ambulances. Allow multi-word names.
-Write all four files to temporary names and rename them, to make saving atomic.
+roads (Dijkstra per ambulance). Allow multi-word names. Write all four files to temporary
+names and rename them, to make saving atomic.

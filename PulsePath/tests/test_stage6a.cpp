@@ -30,9 +30,9 @@ const std::string TMP_MAP2 = "tmp_stage6a_map2.txt";
 const std::string TMP_AMB2 = "tmp_stage6a_ambulances2.txt";
 const std::string TMP_HOS2 = "tmp_stage6a_hospitals2.txt";
 
-// 4 nodes (0 to 3). Roads: 0-1 (5), 1-2 (7, closed), 2-3 (9)
+// 4 nodes (0 to 3). Roads: 0-1 (5), 1-2 (7), 2-3 (9)
 const std::string NODES4 = "4\n0 A 10 20\n1 B 30 40\n2 C 50 60\n3 D 70 80\n";
-const std::string VALID_MAP = NODES4 + "3\n0 1 5\n1 2 7 closed\n2 3 9 open\n";
+const std::string VALID_MAP = NODES4 + "3\n0 1 5\n1 2 7\n2 3 9\n";
 
 void writeFile(const std::string& path, const std::string& text) {
     std::ofstream file(path.c_str(), std::ios::binary);
@@ -68,8 +68,7 @@ bool sameMap(const Graph& a, const Graph& b) {
             if (a.roadExists(i, j) != b.roadExists(i, j)) {
                 return false;
             }
-            if (a.roadExists(i, j) && (a.getRoadLength(i, j) != b.getRoadLength(i, j)
-                                       || a.isRoadOpen(i, j) != b.isRoadOpen(i, j))) {
+            if (a.roadExists(i, j) && a.getRoadLength(i, j) != b.getRoadLength(i, j)) {
                 return false;
             }
         }
@@ -119,7 +118,7 @@ void testSampleFiles() {
     bool mapOk = loadCityMap(sys, "data/city_map.txt", message);
     check(mapOk && contains(message, "18 nodes and 31 roads") && sys.getGraph().getNodeCount() == 18
           && sys.getGraph().countRoads() == 31 && sys.getGraph().getNodeInfo(17).name == "Remote_Village"
-          && sys.getGraph().getRoadLength(0, 1) == 6 && sys.getGraph().isRoadOpen(0, 1),
+          && sys.getGraph().getRoadLength(0, 1) == 6,
           "data/city_map.txt loads: 18 nodes and 31 roads");
 
     bool ambOk = loadAmbulances(sys, "data/ambulances.txt", message);
@@ -149,8 +148,6 @@ void testSaveAndReload() {
     loadCityMap(original, "data/city_map.txt", message);
     loadAmbulances(original, "data/ambulances.txt", message);
     loadHospitals(original, "data/hospitals.txt", message);
-    original.closeRoad(9, 17, message);
-    original.closeRoad(3, 11, message);
     original.addEmergency(1, "Ali", "Cardiac", 3, 4, message);
     DispatchInfo info;
     original.dispatchNext(info, message);     // ambulance 2 becomes busy, hospital 1 loses a bed
@@ -163,10 +160,8 @@ void testSaveAndReload() {
     System reloaded;
     bool loaded = loadCityMap(reloaded, TMP_MAP, message) && loadAmbulances(reloaded, TMP_AMB, message)
                   && loadHospitals(reloaded, TMP_HOS, message);
-    check(loaded && sameMap(original.getGraph(), reloaded.getGraph())
-          && !reloaded.getGraph().isRoadOpen(9, 17) && !reloaded.getGraph().isRoadOpen(3, 11)
-          && reloaded.getGraph().isRoadOpen(0, 1),
-          "reloaded map equals the original, and both closed roads are still closed");
+    check(loaded && sameMap(original.getGraph(), reloaded.getGraph()),
+          "reloaded map equals the original");
     check(loaded && !reloaded.findAmbulance(2)->isFree && reloaded.findAmbulance(2)->location == 4
           && reloaded.findAmbulance(1)->isFree && reloaded.findAmbulance(3)->isFree,
           "reloaded ambulances: ambulance 2 is still busy, the others free");
@@ -182,9 +177,9 @@ void testSaveAndReload() {
           "saving the reloaded system gives exactly the same three files");
 
     std::string mapText = readFile(TMP_MAP);
-    check(mapText.find("18\n0 Central_Square 400 300\n") == 0 && contains(mapText, "0 1 6 open\n")
-          && contains(mapText, "9 17 8 closed\n") && contains(mapText, "3 11 5 closed\n"),
-          "saved map file has the expected text, with the closed roads marked");
+    check(mapText.find("18\n0 Central_Square 400 300\n") == 0 && contains(mapText, "0 1 6\n")
+          && contains(mapText, "9 17 8\n") && contains(mapText, "3 11 5\n"),
+          "saved map file has the expected text");
 }
 
 void testBadMaps() {
@@ -208,7 +203,7 @@ void testBadMaps() {
     check(mapFails(NODES4 + "1\n0 1 0\n", "length must be"), "road length 0");
     check(mapFails(NODES4 + "1\n2 2 5\n", "same node"), "road from a node to itself");
     check(mapFails(NODES4 + "2\n0 1 5\n1 0 6\n", "twice"), "the same road listed twice");
-    check(mapFails(NODES4 + "1\n0 1 5 maybe\n", "a road line must be"), "road flag is not open or closed");
+    check(mapFails(NODES4 + "1\n0 1 5 extra\n", "a road line must be"), "road line with extra token");
     check(mapFails(NODES4 + "3\n0 1 5\n1 2 7\n", "ended too early"), "fewer road lines than the road count");
     check(mapFails(NODES4 + "1\n0 1 5\n2 3 4\n", "extra data"), "extra line after the last road");
     check(mapFails("2\n\n0 A 1 1\n# note\n1 B 2 2\n1\n0 5 3\n", "line 7"),
@@ -228,7 +223,7 @@ void testFormatTolerance() {
         "\r\n"
         "2\r\n"
         "0 1 5\r\n"
-        "1 2 7 closed   \r\n"
+        "1 2 7   \r\n"
         "\r\n"
         "# the end\r\n";
     writeFile(TMP_MAP, text);
@@ -239,8 +234,8 @@ void testFormatTolerance() {
           "Windows line endings, byte order mark, comments, blank lines, tabs and extra spaces are accepted");
     check(loaded && sys.getGraph().getNodeInfo(1).name == "B" && sys.getGraph().getNodeInfo(1).x == 30
           && sys.getGraph().getNodeInfo(1).y == 40 && sys.getGraph().getRoadLength(0, 1) == 5
-          && sys.getGraph().isRoadOpen(0, 1) && !sys.getGraph().isRoadOpen(1, 2),
-          "values are read correctly: a road without a flag is open, 'closed' closes it");
+          && sys.getGraph().getRoadLength(1, 2) == 7,
+          "values are read correctly");
 }
 
 void testBadAmbulances() {

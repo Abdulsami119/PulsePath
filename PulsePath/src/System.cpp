@@ -287,12 +287,12 @@ bool System::dispatchNext(DispatchInfo& info, std::string& message) {
         if (!anyFreeAmbulance) {
             problems += " No ambulance is free.";
         } else if (ambulanceId == NO_ID) {
-            problems += " No free ambulance can reach the patient (roads closed).";
+            problems += " No free ambulance can reach the patient.";
         }
         if (!anyFreeBed) {
             problems += " No hospital has a free bed.";
         } else if (hospitalId == NO_ID) {
-            problems += " No hospital with a free bed can be reached from the patient (roads closed).";
+            problems += " No hospital with a free bed can be reached from the patient.";
         }
         message = "Case " + numberToText(top.caseId) + " cannot be dispatched." + problems;
         return false;
@@ -403,46 +403,6 @@ bool System::dischargePatient(int id, std::string& message) {
 
     message = "Case " + numberToText(id) + " discharged. A bed is free again at hospital "
               + numberToText(hospital->id) + ".";
-    return true;
-}
-
-// ---------- Roads ----------
-
-bool System::closeRoad(int a, int b, std::string& message) {
-    if (!graph.isValidNode(a) || !graph.isValidNode(b)) {
-        message = "One of the node numbers is not valid.";
-        return false;
-    }
-    std::string name = "Road " + numberToText(a) + "-" + numberToText(b);
-    if (!graph.roadExists(a, b)) {
-        message = "There is no road between nodes " + numberToText(a) + " and " + numberToText(b) + ".";
-        return false;
-    }
-    if (!graph.isRoadOpen(a, b)) {
-        message = name + " is already closed.";
-        return false;
-    }
-    graph.closeRoad(a, b);
-    message = name + " closed.";
-    return true;
-}
-
-bool System::reopenRoad(int a, int b, std::string& message) {
-    if (!graph.isValidNode(a) || !graph.isValidNode(b)) {
-        message = "One of the node numbers is not valid.";
-        return false;
-    }
-    std::string name = "Road " + numberToText(a) + "-" + numberToText(b);
-    if (!graph.roadExists(a, b)) {
-        message = "There is no road between nodes " + numberToText(a) + " and " + numberToText(b) + ".";
-        return false;
-    }
-    if (graph.isRoadOpen(a, b)) {
-        message = name + " is already open.";
-        return false;
-    }
-    graph.openRoad(a, b);
-    message = name + " reopened.";
     return true;
 }
 

@@ -187,17 +187,15 @@ static void printMenu() {
     std::cout << " 5. Dispatch highest-priority emergency" << std::endl;
     std::cout << " 6. Mark patient delivered" << std::endl;
     std::cout << " 7. Discharge patient" << std::endl;
-    std::cout << " 8. Close a road" << std::endl;
-    std::cout << " 9. Reopen a road" << std::endl;
-    std::cout << "10. Show waiting emergencies (priority order)" << std::endl;
-    std::cout << "11. Show active emergencies" << std::endl;
-    std::cout << "12. Show ambulances" << std::endl;
-    std::cout << "13. Show hospital beds" << std::endl;
-    std::cout << "14. Search discharged history by ID" << std::endl;
-    std::cout << "15. Show discharged history (sorted by ID)" << std::endl;
-    std::cout << "16. Show city map" << std::endl;
-    std::cout << "17. Save data" << std::endl;
-    std::cout << "18. Load data" << std::endl;
+    std::cout << " 8. Show waiting emergencies (priority order)" << std::endl;
+    std::cout << " 9. Show active emergencies" << std::endl;
+    std::cout << "10. Show ambulances" << std::endl;
+    std::cout << "11. Show hospital beds" << std::endl;
+    std::cout << "12. Search discharged history by ID" << std::endl;
+    std::cout << "13. Show discharged history (sorted by ID)" << std::endl;
+    std::cout << "14. Show city map" << std::endl;
+    std::cout << "15. Save data" << std::endl;
+    std::cout << "16. Load data" << std::endl;
     std::cout << " 0. Exit" << std::endl;
 }
 
@@ -315,8 +313,7 @@ static void showMap(const System& sys) {
     for (int i = 0; i < graph.getNodeCount(); i++) {
         std::cout << pad(intToText(i), 4) << pad(graph.getNodeInfo(i).name, 18) << "roads: ";
         for (ListNode<Road>* current = graph.getRoadsFrom(i).getHead(); current != nullptr; current = current->next) {
-            std::cout << current->data.to << "(" << current->data.length
-                      << (current->data.isOpen ? "" : " CLOSED") << ") ";
+            std::cout << current->data.to << "(" << current->data.length << ") ";
         }
         std::cout << std::endl;
     }
@@ -428,26 +425,6 @@ static void dischargeAction(System& sys) {
     report(ok, message);
 }
 
-static void closeRoadAction(System& sys) {
-    int a = 0;
-    int b = 0;
-    std::string message;
-    if (!readInt("First node of the road: ", a)) return;
-    if (!readInt("Second node of the road: ", b)) return;
-    bool ok = sys.closeRoad(a, b, message);
-    report(ok, message);
-}
-
-static void reopenRoadAction(System& sys) {
-    int a = 0;
-    int b = 0;
-    std::string message;
-    if (!readInt("First node of the road: ", a)) return;
-    if (!readInt("Second node of the road: ", b)) return;
-    bool ok = sys.reopenRoad(a, b, message);
-    report(ok, message);
-}
-
 static void historySearchAction(const System& sys) {
     int id = 0;
     if (!readInt("Case ID to look up in the history: ", id)) return;
@@ -521,17 +498,15 @@ int main(int argc, char* argv[]) {
             case 5:  dispatchAction(*sys); break;
             case 6:  deliveredAction(*sys); break;
             case 7:  dischargeAction(*sys); break;
-            case 8:  closeRoadAction(*sys); break;
-            case 9:  reopenRoadAction(*sys); break;
-            case 10: showWaiting(*sys); break;
-            case 11: showActive(*sys); break;
-            case 12: showAmbulances(*sys); break;
-            case 13: showHospitals(*sys); break;
-            case 14: historySearchAction(*sys); break;
-            case 15: showHistory(*sys); break;
-            case 16: showMap(*sys); break;
-            case 17: saveAction(*sys, folder); break;
-            case 18: loadAction(sys, folder); break;
+            case 8:  showWaiting(*sys); break;
+            case 9:  showActive(*sys); break;
+            case 10: showAmbulances(*sys); break;
+            case 11: showHospitals(*sys); break;
+            case 12: historySearchAction(*sys); break;
+            case 13: showHistory(*sys); break;
+            case 14: showMap(*sys); break;
+            case 15: saveAction(*sys, folder); break;
+            case 16: loadAction(sys, folder); break;
             case 0:
                 if (askYesNo("Save before exiting? (y/n): ")) {
                     saveAction(*sys, folder);
@@ -539,7 +514,7 @@ int main(int argc, char* argv[]) {
                 running = false;
                 break;
             default:
-                std::cout << "Please choose a number from 0 to 18." << std::endl;
+                std::cout << "Please choose a number from 0 to 16." << std::endl;
                 break;
         }
     }
