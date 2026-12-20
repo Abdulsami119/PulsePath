@@ -1,0 +1,10 @@
+# PulsePath ambulances
+# First line: number of ambulances. Then one line each: id location free
+# location is a map node. free is 1 (free) or 0 (busy).
+6
+1 21 1
+2 15 1
+3 11 1
+4 13 1
+5 9 1
+6 5 1
